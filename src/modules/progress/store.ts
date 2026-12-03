@@ -125,6 +125,36 @@ function rejectRetiredMarkers(data: Record<string, unknown>): void {
   if (Object.prototype.hasOwnProperty.call(data, "protocolVersion") || Object.prototype.hasOwnProperty.call(data, "contentIdentitySchema")) throw new Error("content_identity_schema_conflict");
 }
 
+const LEGACY_TERMINAL_RUNTIME_FIELDS = ["actualLength", "currentItemIndex", "activeForegroundMs"] as const;
+
+/**
+ * GET-only compatibility for terminal summaries persisted before terminal-session-v1:
+ * the runtime session object itself. Mirrors APP `normalizeLegacyTerminalSessionRead`:
+ * the legacy facts must project into the closed canonical wire shape and the stored
+ * fingerprint must cover the legacy state, which is returned unchanged for the client
+ * to normalize. Writes, merges and adoption stay strict.
+ */
+function legacyTerminalSummaryView(data: Record<string, unknown>): ProgressRecord | null {
+  if (data.recordType !== "training_session_summary") return null;
+  const state = asRecord(data.state, "progress_state");
+  if (Object.hasOwn(state, "schemaVersion") || Object.hasOwn(state, "deleted")) return null;
+  if (Object.hasOwn(state, "durationMs") || !LEGACY_TERMINAL_RUNTIME_FIELDS.every((field) => Object.hasOwn(state, field))) throw new Error("progress_record_invalid");
+  const { actualLength, currentItemIndex, activeForegroundMs, ...facts } = state;
+  const itemCount = Array.isArray(facts.itemOrder) ? facts.itemOrder.length : -1;
+  if (actualLength !== itemCount || typeof currentItemIndex !== "number" || !Number.isSafeInteger(currentItemIndex)
+    || currentItemIndex < 0 || currentItemIndex >= itemCount
+    || typeof activeForegroundMs !== "number" || !Number.isFinite(activeForegroundMs) || activeForegroundMs < 0) throw new Error("progress_record_invalid");
+  const canonical = { ...facts, schemaVersion: "terminal-session-v1", durationMs: activeForegroundMs };
+  // Validate identity, kind and the closed canonical wire shape through the strict path.
+  const projected = toView({ ...data, state: canonical, fingerprint: createMergeRecordFingerprint({ recordId: String(data.targetId), recordType: "training_session_summary", trackId: String(data.trackId), state: canonical }) });
+  if (createMergeRecordFingerprint({ recordId: projected.targetId, recordType: projected.recordType, trackId: projected.trackId, state }) !== data.fingerprint) throw new Error("progress_fingerprint_mismatch");
+  return Object.freeze({ ...projected, fingerprint: data.fingerprint as string, state: Object.freeze({ ...state }) });
+}
+
+function toReadView(data: Record<string, unknown>): ProgressRecord {
+  return legacyTerminalSummaryView(data) ?? toView(data);
+}
+
 function toView(data: Record<string, unknown>): ProgressRecord {
   rejectRetiredMarkers(data);
   const { kind, trackId, targetId, version, fingerprint, lastMutationId } = data;
@@ -358,7 +388,7 @@ export class FirestoreProgressStore implements ProgressStore {
     const metadata = meta.data() as Record<string, unknown> | undefined;
     const generation = readAccountGeneration(metadata);
     const snapshot = await progressCollectionRef(this.db, userId, generation).get();
-    const records = snapshot.docs.map((document) => toView(asRecord(document.data(), "progress")));
+    const records = snapshot.docs.map((document) => toReadView(asRecord(document.data(), "progress")));
     return Object.freeze({ accountRevision: readAccountRevision(metadata), generation, records: Object.freeze(records) });
   }
 
@@ -408,7 +438,7 @@ export class FirestoreProgressStore implements ProgressStore {
     if (!snapshot) throw new Error("progress_snapshot_missing");
     if (token && snapshot.docs[0]?.id !== token.cursor) throw new Error("progress_generation_conflict");
     // Validate the lookahead too; malformed persisted facts never become a token.
-    const validated = snapshot.docs.map((document) => toView(asRecord(document.data(), "progress")));
+    const validated = snapshot.docs.map((document) => toReadView(asRecord(document.data(), "progress")));
     const lookahead = snapshot.docs[pageSize];
     return Object.freeze({ accountRevision, generation, ...(condition ? { snapshotToken, snapshotScope } : {}), records: Object.freeze(validated.slice(0, pageSize)),
       nextPageToken: lookahead ? createProgressPageToken({ version: 2, userId, generation, accountRevision, cursor: lookahead.id }) : null });
@@ -1063,7 +1093,8 @@ export class FirestoreProgressStore implements ProgressStore {
       const newMutations: Array<{ mutation: ProgressMutation; index: number; current: ProgressRecord | null; ref: DocumentReference }> = [];
       for (let index = 0; index < mutations.length; index += 1) {
         const mutation = mutations[index]!;
-        const current = snapshots[index]!.exists ? toView(asRecord(snapshots[index]!.data(), "progress")) : null;
+        // A persisted legacy summary may be the current version; the incoming state is still validated strictly.
+        const current = snapshots[index]!.exists ? toReadView(asRecord(snapshots[index]!.data(), "progress")) : null;
         const mutationSnapshot = snapshots[mutations.length + index]!;
         if (mutationSnapshot.exists || current?.lastMutationId === mutation.mutationId) {
           const stored = mutationSnapshot.exists ? asRecord(mutationSnapshot.data(), "sync_mutation") : {};

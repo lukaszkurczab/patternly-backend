@@ -6,6 +6,8 @@ import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, Timestamp, type Transaction } from "firebase-admin/firestore";
 import { FirestoreProgressStore } from "../src/modules/progress/store.js";
 import { createMergeRecordFingerprint } from "../src/modules/users/merge.js";
+import { readFileSync } from "node:fs";
+import { progressDocumentId } from "../src/infrastructure/firestore/paths.js";
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("firebase_emulator_suite_required");
 const app = initializeApp({ projectId: "demo-patternly-progress-integrity" }, `progress-integrity-${randomUUID()}`);
@@ -140,6 +142,73 @@ test("read fails closed for malformed persisted progress identity records", asyn
     const fingerprint = createMergeRecordFingerprint({ recordId: row.targetId, recordType: "training_attempt", trackId: row.trackId, state });
     await db.collection("users").doc(userId).collection("progress").doc(`malformed-${index}`).set({ kind: row.kind, recordType: "training_attempt", trackId: row.trackId, targetId: row.targetId, version: 1, fingerprint, state, lastMutationId: `mutation-malformed-${index}`, updatedAt: new Date() });
     await assert.rejects(() => store.readSnapshot(userId), /progress_record_invalid/u, row.label);
+  }
+});
+
+function legacyTerminalSummary() {
+  const exported = JSON.parse(readFileSync(new URL("./fixtures/account-wire/acm-actual-export.json", import.meta.url), "utf8")) as { records: Array<{ recordId: string; recordType: string; trackId: string; state: Record<string, unknown> }> };
+  const canonical = exported.records.find((record) => record.recordType === "training_session_summary")!;
+  const { schemaVersion: _schemaVersion, durationMs, ...facts } = canonical.state;
+  const itemCount = (facts.itemOrder as unknown[]).length;
+  // Shape persisted before terminal-session-v1: the runtime session object itself.
+  const state = { ...facts, actualLength: itemCount, currentItemIndex: itemCount - 1, activeForegroundMs: durationMs };
+  return { recordId: canonical.recordId, trackId: canonical.trackId, state };
+}
+
+async function persistLegacySummary(userId: string, state: Record<string, unknown>, recordId: string, legacyTrackId: string) {
+  const fingerprint = createMergeRecordFingerprint({ recordId, recordType: "training_session_summary", trackId: legacyTrackId, state });
+  await db.collection("users").doc(userId).collection("progress").doc(progressDocumentId({ kind: "node", recordType: "training_session_summary", trackId: legacyTrackId, targetId: recordId })).set({ kind: "node", recordType: "training_session_summary", trackId: legacyTrackId, targetId: recordId, version: 1, fingerprint, state, lastMutationId: `mutation-legacy-${randomUUID()}`, updatedAt: new Date() });
+  return fingerprint;
+}
+
+test("reads return persisted pre-terminal-session-v1 summaries unchanged for client-side normalization", async () => {
+  const userId = await account();
+  const legacy = legacyTerminalSummary();
+  const fingerprint = await persistLegacySummary(userId, legacy.state, legacy.recordId, legacy.trackId);
+  const snapshot = await store.readSnapshot(userId);
+  assert.equal(snapshot.records.length, 1);
+  assert.deepEqual(snapshot.records[0]!.state, legacy.state);
+  assert.equal(snapshot.records[0]!.fingerprint, fingerprint);
+  const page = await store.readPage(userId, 1, 100, null);
+  assert.ok("records" in page);
+  assert.deepEqual(page.records[0]!.state, legacy.state);
+  assert.equal(page.records[0]!.fingerprint, fingerprint);
+});
+
+test("a canonical write can replace a persisted legacy summary at its current version", async () => {
+  const userId = await account();
+  const legacy = legacyTerminalSummary();
+  await persistLegacySummary(userId, legacy.state, legacy.recordId, legacy.trackId);
+  const { actualLength: _actualLength, currentItemIndex: _currentItemIndex, activeForegroundMs, ...facts } = legacy.state;
+  const canonical = { ...facts, schemaVersion: "terminal-session-v1", durationMs: activeForegroundMs };
+  const write = { mutationId: `mutation-${randomUUID()}`, kind: "node" as const, recordType: "training_session_summary" as const, trackId: legacy.trackId, targetId: legacy.recordId, expectedVersion: 1, state: canonical, fingerprint: createMergeRecordFingerprint({ recordId: legacy.recordId, recordType: "training_session_summary", trackId: legacy.trackId, state: canonical }) };
+  const result = await store.applyBatch(userId, 1, deviceId, 0, [write], metadata(30));
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.applied.length, 1);
+  const snapshot = await store.readSnapshot(userId);
+  assert.deepEqual(snapshot.records[0]!.state, canonical);
+});
+
+test("legacy summary reads still fail closed for invalid facts, mixed shapes and fingerprints", async () => {
+  const legacy = legacyTerminalSummary();
+  const cases: Array<{ label: string; state: Record<string, unknown>; error: RegExp; tamperFingerprint?: boolean }> = [
+    { label: "active status", state: { ...legacy.state, status: "active" }, error: /progress_record_invalid/u },
+    { label: "mixed canonical field", state: { ...legacy.state, durationMs: 1 }, error: /progress_record_invalid/u },
+    { label: "unknown legacy field", state: { ...legacy.state, unexpected: true }, error: /progress_record_invalid/u },
+    { label: "length mismatch", state: { ...legacy.state, actualLength: (legacy.state.actualLength as number) + 1 }, error: /progress_record_invalid/u },
+    { label: "cursor out of range", state: { ...legacy.state, currentItemIndex: legacy.state.actualLength }, error: /progress_record_invalid/u },
+    { label: "missing foreground time", state: Object.fromEntries(Object.entries(legacy.state).filter(([key]) => key !== "activeForegroundMs")), error: /progress_record_invalid/u },
+    { label: "fingerprint", state: legacy.state, tamperFingerprint: true, error: /progress_fingerprint_mismatch/u },
+  ];
+  for (const row of cases) {
+    const userId = await account();
+    const fingerprint = await persistLegacySummary(userId, row.state, legacy.recordId, legacy.trackId);
+    if (row.tamperFingerprint) {
+      const [document] = (await db.collection("users").doc(userId).collection("progress").get()).docs;
+      await document!.ref.update({ fingerprint: fingerprint.replace(/^./u, fingerprint.startsWith("0") ? "1" : "0") });
+    }
+    await assert.rejects(() => store.readSnapshot(userId), row.error, row.label);
+    await assert.rejects(() => store.readPage(userId, 1, 100, null), row.error, `${row.label} (page)`);
   }
 });
 
