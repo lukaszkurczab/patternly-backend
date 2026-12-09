@@ -14,6 +14,7 @@ import { createFirebaseAdminAuth } from "../firebase/adminAuth.js";
 import type { FirebaseAdminAuth } from "../firebase/adminAuth.js";
 import { FirestoreAccountLifecycleStore, type AccountLifecycleStore } from "../../modules/account-lifecycle/store.js";
 import { FirestoreAdminStore, type AdminStore } from "../../modules/admin/store.js";
+import { FirestoreProgramPlanStore, type ProgramPlanStore } from "../../modules/admin/programPlan.js";
 import { parsePseudonymKeyRing } from "../security/pseudonymKeyRing.js";
 import { FirestoreDataExportStore } from "../../modules/data-export/store.js";
 import type { DataExportStore } from "../../modules/data-export/contracts.js";
@@ -34,6 +35,7 @@ export type BackendStores = Readonly<{
   contentReports: ContentReportStore;
   accountLifecycle: AccountLifecycleStore;
   admin: AdminStore;
+  programPlan: ProgramPlanStore;
   dataExport: DataExportStore;
   privacyRequests: PrivacyRequestStore;
   securityIncidents: SecurityIncidentStore;
@@ -71,6 +73,7 @@ export function createFirestoreStores(runtime: FirestoreRuntime, environment: En
     contentReports,
     accountLifecycle: new FirestoreAccountLifecycleStore(runtime.db, firebaseAuth, pseudonymKeyRing, deletionOverride ?? revenueCatDeletion),
     admin: new FirestoreAdminStore(runtime.db, environment.adminContentRoot, environment.adminContentReleaseId),
+    programPlan: new FirestoreProgramPlanStore(runtime.db),
     dataExport: new FirestoreDataExportStore(runtime.db, {
       rateLimitMax: environment.accountDataExportRateLimitMax,
       rateLimitWindowSeconds: environment.accountDataExportRateLimitWindowSeconds,

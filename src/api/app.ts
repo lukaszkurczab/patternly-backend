@@ -33,6 +33,7 @@ import { z } from "zod";
 import { runtimeRoute, type RuntimeRouteDescriptor } from "./openapi-validator.js";
 import { normalizeRoutePath, type RouteGuard } from "./route-contract.js";
 import type { ContentPackageService } from "../modules/content/packages.js";
+import { ProgramPlanInvalidError } from "../modules/admin/programPlan.js";
 import { isPackageId } from "../modules/content/packages.js";
 import type { LegalRequestDetails } from "../modules/legal-requests/store.js";
 import type { SecurityIncidentDetails } from "../modules/security-incidents/store.js";
@@ -1737,6 +1738,17 @@ export function buildApplication(dependencies: ApplicationDependencies) {
   app.get("/v1/admin/overview", { preHandler: routeGuard("admin", dependencies) }, async (request, reply) => {
     if (!requireAdministrator(request, reply, dependencies)) return;
     return requireStores(dependencies).admin.readOverview();
+  });
+  app.get("/v1/admin/program-plan", { preHandler: routeGuard("admin", dependencies) }, async (request, reply) => {
+    if (!requireAdministrator(request, reply, dependencies)) return;
+    try {
+      const plan = await requireStores(dependencies).programPlan.read();
+      if (plan === null) return reply.code(503).send({ error: { code: "program_plan_unavailable" } });
+      return plan;
+    } catch (error) {
+      if (error instanceof ProgramPlanInvalidError) return reply.code(503).send({ error: { code: "program_plan_unavailable" } });
+      throw error;
+    }
   });
   app.get("/v1/admin/questions", { preHandler: routeGuard("admin", dependencies) }, async (request, reply) => {
     if (!requireAdministrator(request, reply, dependencies)) return;
