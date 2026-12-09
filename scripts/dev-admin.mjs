@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile, access } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { buildLocalAdminEnvironment, LOCAL_ADMIN_CONTRACT } from "./localAdminEnvironment.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildLocalAdminEnvironment, isLocalAdminApiReady, LOCAL_ADMIN_CONTRACT, LOCAL_ADMIN_WEB_ARGUMENTS } from "./localAdminEnvironment.mjs";
 const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
 if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 12)) {
   console.error("Lokalny backend wymaga Node.js 22.12+. Wybierz aktualny zainstalowany Node przed uruchomieniem npm run dev:admin.");
@@ -22,6 +23,7 @@ const children = [];
 let stopping = false;
 let app;
 let release;
+let legalFixtureDirectory;
 const stopped = new Promise((done) => { release = done; });
 function requestStop(code = 0, error) {
   if (stopping) return;
@@ -47,11 +49,29 @@ async function waitFor(url, ready = (response) => response.ok) {
     ensureRunning();
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (ready(response)) return;
+      if (await ready(response)) return;
     } catch {}
     await new Promise((done) => setTimeout(done, 250));
   }
   throw new Error(`Nie uruchomiono lokalnej usługi: ${url}`);
+}
+async function waitForApi(url) {
+  await waitFor(url, async (response) => {
+    try { return isLocalAdminApiReady(response.status, await response.json()); } catch { return false; }
+  });
+}
+// Publishes the vault work plan (when present) to this launcher's emulator only; failure never blocks the panel.
+async function publishProgramPlan(environment) {
+  const planPath = resolve(homedir(), "Desktop/Vaults/Patternly/Ogólne/Stan prac/programPlan.json");
+  try { await access(planPath); } catch { console.warn("Plan prac: brak programPlan.json w sejfie; zakładka pokaże stan pusty."); return; }
+  ensureRunning();
+  const code = await new Promise((done) => {
+    const child = spawn(process.execPath, ["scripts/publishProgramPlan.mjs", planPath], { cwd: root, stdio: "inherit",
+      env: { ...process.env, FIRESTORE_EMULATOR_HOST: environment.FIRESTORE_EMULATOR_HOST, FIREBASE_PROJECT_ID: environment.FIREBASE_PROJECT_ID } });
+    child.once("error", () => done(1));
+    child.once("exit", (exitCode) => done(exitCode ?? 1));
+  });
+  if (code !== 0) console.warn("Plan prac: nie opublikowano planu w emulatorze (panel pokaże błąd lub stan pusty).");
 }
 function start(name, command, args, options) {
   ensureRunning();
@@ -166,12 +186,23 @@ try {
     adminContentReleaseId,
   });
   start("API", process.execPath, ["--import", "tsx", "src/index.ts"], { cwd: root, env: environment });
-  await waitFor(`${apiOrigin}/ready`);
-  start("Web", process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "25173", "--strictPort"], {
-    cwd: resolve(root, "../patternly-web"), env: { ...environment, VITE_ADMIN_FIREBASE_API_KEY: "local-admin-key",
+  await waitForApi(`${apiOrigin}/ready`);
+  await publishProgramPlan(environment);
+  // Same test-only public legal artifact as patternly-web's dev:local; removed again on exit.
+  const webRoot = resolve(root, "../patternly-web");
+  const { createAppProducedPublicLegalTestArtifact } = await import(pathToFileURL(resolve(webRoot, "scripts/publicLegalTestArtifact.mjs")).href);
+  const legalArtifact = createAppProducedPublicLegalTestArtifact();
+  legalFixtureDirectory = await mkdtemp(join(tmpdir(), "patternly-public-legal-admin-"));
+  const legalFixturePath = join(legalFixtureDirectory, "public-legal.json");
+  await writeFile(legalFixturePath, `${JSON.stringify(legalArtifact, null, 2)}\n`, { mode: 0o600 });
+  ensureRunning();
+  start("Web", process.execPath, LOCAL_ADMIN_WEB_ARGUMENTS, {
+    cwd: webRoot, env: { ...environment, VITE_ADMIN_FIREBASE_API_KEY: "local-admin-key",
       VITE_ADMIN_FIREBASE_AUTH_DOMAIN: "localhost", VITE_ADMIN_FIREBASE_PROJECT_ID: project,
       VITE_ADMIN_FIREBASE_APP_ID: "local-admin", VITE_ADMIN_API_ORIGIN: apiOrigin,
-      VITE_ADMIN_AUTH_EMULATOR_ORIGIN: `http://${authHost}` },
+      VITE_ADMIN_AUTH_EMULATOR_ORIGIN: `http://${authHost}`,
+      PATTERNLY_PUBLIC_LEGAL_ARTIFACT_PATH: legalFixturePath,
+      PATTERNLY_PUBLIC_LEGAL_EXPECTED_FINGERPRINT: legalArtifact.sourceFingerprint },
   });
   await waitFor(`${webOrigin}/admin`);
   console.log(`\nPanel: ${webOrigin}/admin\nKonto lokalne: ${credentialsPath}\nCtrl+C zatrzymuje usługi i zapisuje dane emulatorów.\n`);
@@ -182,4 +213,5 @@ try {
   stopping = true;
   for (const child of children.reverse()) await stopChild(child);
   if (app) await deleteApp(app);
+  if (legalFixtureDirectory) await rm(legalFixtureDirectory, { recursive: true, force: true });
 }

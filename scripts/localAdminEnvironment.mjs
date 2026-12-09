@@ -45,3 +45,14 @@ export function buildLocalAdminEnvironment(source, values) {
   assertLocalAdminBoundary(environment);
   return Object.freeze(environment);
 }
+
+// The local admin environment configures no content-package bucket, so /ready can never be 200 here.
+// The API counts as up when every other dependency check passes and only contentPackages is missing.
+export function isLocalAdminApiReady(status, body) {
+  if (status === 200) return true;
+  const checks = body?.checks;
+  return status === 503 && checks?.database === true && checks?.authentication === true && checks?.providerReader === true && checks?.contentPackages === false;
+}
+
+// "local-test" lets web's vite config accept the test-only public legal artifact; production mode rejects it.
+export const LOCAL_ADMIN_WEB_ARGUMENTS = Object.freeze(["node_modules/vite/bin/vite.js", "--mode", "local-test", "--host", "127.0.0.1", "--port", "25173", "--strictPort"]);

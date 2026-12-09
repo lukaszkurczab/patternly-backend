@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LOCAL_ADMIN_CONTRACT, LOCAL_ADMIN_DELETION_PSEUDONYM_KEYS_JSON, buildLocalAdminEnvironment } from "./localAdminEnvironment.mjs";
+import { LOCAL_ADMIN_CONTRACT, LOCAL_ADMIN_DELETION_PSEUDONYM_KEYS_JSON, LOCAL_ADMIN_WEB_ARGUMENTS, buildLocalAdminEnvironment, isLocalAdminApiReady } from "./localAdminEnvironment.mjs";
 
 const values = {
   adminEmail: "admin@local.patternly.test",
@@ -32,4 +32,23 @@ test("local admin launcher pins one local deletion pseudonym key and ignores amb
   assert.equal(keyRing[0].version, "local-v1");
   assert.equal(keyRing[0].status, "active");
   assert.equal(Buffer.from(keyRing[0].keyBase64, "base64").length >= 32, true);
+});
+
+test("local admin API counts as ready only when contentPackages is the sole failing readiness check", () => {
+  const checks = { database: true, authentication: true, providerReader: true, contentPackages: false };
+  assert.equal(isLocalAdminApiReady(200, { status: "ready", checks: { ...checks, contentPackages: true } }), true);
+  assert.equal(isLocalAdminApiReady(503, { status: "not_ready", checks }), true);
+  for (const failing of ["database", "authentication", "providerReader"]) {
+    assert.equal(isLocalAdminApiReady(503, { status: "not_ready", checks: { ...checks, [failing]: false } }), false);
+  }
+  assert.equal(isLocalAdminApiReady(503, null), false);
+  assert.equal(isLocalAdminApiReady(500, { checks }), false);
+});
+
+test("local admin web server runs in local-test mode, loopback only on the pinned port", () => {
+  const args = [...LOCAL_ADMIN_WEB_ARGUMENTS];
+  assert.equal(args[args.indexOf("--mode") + 1], "local-test");
+  assert.equal(args[args.indexOf("--host") + 1], "127.0.0.1");
+  assert.equal(args[args.indexOf("--port") + 1], new URL(LOCAL_ADMIN_CONTRACT.webOrigin).port);
+  assert.ok(args.includes("--strictPort"));
 });
