@@ -96,10 +96,10 @@ const sessionResult: Guard = x => shape(x, { id: text, sessionId: text, trackId:
   const unanswered = new Set(x.unansweredOccurrenceIds as string[]), answered = new Set(x.answeredOccurrenceIds as string[]);
   return Object.keys(partial).every(id => unanswered.has(id) && !answered.has(id));
 })();
-const attempt: Guard = x => shape(x, { id: text, sessionId: text, trackId: text, modeId: text, occurrenceId: text, item: ref, response, result: attemptResult, reviewEvidence, answeredAt: timestamp, committedAt: timestamp }, { durationMs: number });
+const attempt: Guard = x => shape(x, { id: text, sessionId: text, trackId: text, modeId: text, occurrenceId: text, item: ref, response, result: attemptResult, reviewEvidence, answeredAt: timestamp, committedAt: timestamp }, { durationMs: number, glossaryAssist: x => shape(x, { termIds: x => Array.isArray(x) && x.length > 0 && x.every(text), openedBeforeAnswer: one(true) }) });
 const review: Guard = x => shape(x, {
   id: text, trackId: text, sourceAttemptId: text, sourceSessionId: text, sourceItem: ref, taxonomyOrSkillRefs: list(evidenceRef),
-  reasons: list(one("incorrect", "partial", "hint_used", "wrong_pattern", "wrong_strategy", "complexity_error", "repeated_mistake", "scheduled_retrieval", "weak_taxonomy_area", "manual_mark")),
+  reasons: list(one("incorrect", "partial", "hint_used", "wrong_pattern", "wrong_strategy", "complexity_error", "repeated_mistake", "scheduled_retrieval", "weak_taxonomy_area", "manual_mark", "assisted")),
   createdAt: timestamp, consecutiveAfterDueSuccesses: integer, persistent: bool,
 }, { dueAt: timestamp, lastReviewedAt: timestamp, policyVersion: text, stage: one(...stages), manualRequestId: text, status: one("active", "completed"), completedAt: timestamp, completedByAttemptId: text });
 const days = one("mon", "tue", "wed", "thu", "fri", "sat", "sun");
