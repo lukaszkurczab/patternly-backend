@@ -151,3 +151,27 @@ test("legacy APP-produced account records remain accepted by both guards", async
   assert.ok(legacy.snapshot.records.some((record) => record.recordType === "training_attempt"));
   for (const record of legacy.snapshot.records) assertAcceptedByBoth(record, `legacy APP ${record.recordType} ${record.recordId}`);
 });
+
+test("both guards accept a glossary look-up and the assisted review reason, and still reject unknown values", () => {
+  const attempt = recordOfType("training_attempt");
+  attempt.state.glossaryAssist = { termIds: ["heap"], openedBeforeAnswer: true };
+  assertAcceptedByBoth(attempt, "attempt with a look-up before the answer");
+  attempt.state.glossaryAssist = { termIds: ["heap"], openedBeforeAnswer: false };
+  assertRejectedByBoth(attempt, "a look-up after the answer is never recorded");
+  attempt.state.glossaryAssist = { termIds: [], openedBeforeAnswer: true };
+  assertRejectedByBoth(attempt, "a look-up without terms");
+
+  const source = recordOfType("training_attempt");
+  const review: AccountWireRecord = {
+    recordId: `review:${source.recordId}`, recordType: "review_queue_entry", trackId: source.trackId,
+    state: {
+      id: `review:${source.recordId}`, trackId: source.trackId, sourceAttemptId: source.recordId, sourceSessionId: source.state.sessionId,
+      sourceItem: source.state.item, taxonomyOrSkillRefs: [], reasons: ["assisted"], dueAt: "2026-12-02T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z", consecutiveAfterDueSuccesses: 0, persistent: false,
+      policyVersion: "bizq04-v2", stage: "repair24", status: "active",
+    },
+  };
+  assertAcceptedByBoth(review, "assisted review reason");
+  review.state.reasons = ["peeked"];
+  assertRejectedByBoth(review, "unknown review reason");
+});
