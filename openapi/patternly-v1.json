@@ -6604,6 +6604,228 @@
         "x-patternly-consumer-scope": "mobile"
       }
     },
+    "/v1/web/account/deletion": {
+      "x-patternly-security-profile": "bearer",
+      "x-patternly-consumer-scope": "web",
+      "post": {
+        "description": "Delete the signed-in account from the public website after a recent Firebase sign-in; no App Check and no authorization-generation claim. Unavailable until PUBLIC_WEB_ORIGIN is configured",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountDeletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Remote deletion and proof complete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status",
+                    "operationId",
+                    "proofId"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "deleted"
+                    },
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "proofId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request before every guard and handler when a JSON content-type carries an empty or malformed body or a body that does not match Content-Length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is missing, too old, older than the last session revocation, or the account is already deleted",
+            "x-patternly-error-codes": [
+              "authentication_required",
+              "account_deleted",
+              "recent_reauthentication_required"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Website access is not configured or the sign-in has no Patternly account; account_not_found when the verified bearer identity has no Patternly account",
+            "x-patternly-error-codes": [
+              "web_unavailable",
+              "account_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Authorization generation changed or another account security operation owns deletion",
+            "x-patternly-error-codes": [
+              "authorization_generation_conflict",
+              "security_operation_conflict",
+              "account_deletion_conflict",
+              "account_deletion_in_progress"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large before every guard and handler when the raw body exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type before every guard and handler when a body carries a content-type other than application/json or text/plain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Remote deletion pending; retry through the website status route",
+            "x-patternly-error-codes": [
+              "remote_deletion_pending"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_v1_web_account_deletion",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-patternly-security-profile": "bearer",
+        "x-patternly-consumer-scope": "web"
+      }
+    },
+    "/v1/web/account/deletion/status": {
+      "x-patternly-security-profile": "public",
+      "x-patternly-consumer-scope": "web",
+      "post": {
+        "security": [],
+        "description": "Resume a website deletion after its Firebase account has been removed, using the operation-bound secret",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicDeletionStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deletion operation status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionOperationStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request before every guard and handler when a JSON content-type carries an empty or malformed body or a body that does not match Content-Length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operation unavailable or website access is not configured",
+            "x-patternly-error-codes": [
+              "not_found",
+              "web_unavailable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large before every guard and handler when the raw body exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type before every guard and handler when a body carries a content-type other than application/json or text/plain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_v1_web_account_deletion_status",
+        "x-patternly-security-profile": "public",
+        "x-patternly-consumer-scope": "web"
+      }
+    },
     "/v1/public/deletion-operations/status": {
       "x-patternly-security-profile": "app_check_only",
       "x-patternly-consumer-scope": "mobile",
