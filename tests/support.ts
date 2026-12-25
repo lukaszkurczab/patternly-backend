@@ -31,6 +31,7 @@ export const testEnvironment: Environment = loadEnvironment({
   FIRESTORE_EMULATOR_HOST: firestoreHost,
   ADMINISTRATOR_EMAIL: "lukasz.kurczab@gmail.com",
   ADMIN_WEB_ORIGIN: "http://127.0.0.1:4173",
+  PUBLIC_WEB_ORIGIN: "http://127.0.0.1:4174",
   REPORT_RATE_LIMIT_HASH_SECRET: "test-only-report-rate-limit-secret-0123456789",
   DELETION_PSEUDONYM_KEYS_JSON: JSON.stringify([{ version: "test-v1", status: "active", keyBase64: Buffer.alloc(32, 7).toString("base64") }]),
   REPORT_RATE_LIMIT_MAX: "2",

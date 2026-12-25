@@ -35,7 +35,7 @@ export type AccountRegistrationResult = Readonly<{
 
 export interface UserStore {
   resolveExistingUser(identity: AuthenticatedIdentity): Promise<Readonly<{ userId: string; authorizationGeneration: number }>>;
-  pinSessionAuthorization(identity: AuthenticatedIdentity): Promise<Readonly<{ firebaseSubject: string; authorizationGeneration: number }>>;
+  pinSessionAuthorization(identity: AuthenticatedIdentity): Promise<Readonly<{ userId: string; firebaseSubject: string; authorizationGeneration: number }>>;
   registerUser(identity: AuthenticatedIdentity, input: AccountRegistrationInput): Promise<AccountRegistrationResult>;
   readProfile(userId: string): Promise<UserProfile | null>;
   recordLegalAcceptance(userId: string, expectedAuthorizationGeneration: number, termsVersion: string): Promise<Readonly<{ termsVersion: string; acceptedAt: string }>>;
@@ -113,7 +113,7 @@ export class FirestoreUserStore implements UserStore {
     return result;
   }
 
-  public async pinSessionAuthorization(identity: AuthenticatedIdentity): Promise<Readonly<{ firebaseSubject: string; authorizationGeneration: number }>> {
+  public async pinSessionAuthorization(identity: AuthenticatedIdentity): Promise<Readonly<{ userId: string; firebaseSubject: string; authorizationGeneration: number }>> {
     const identityId = identityDocumentId(identity.provider, identity.subject);
     const identityRef = this.db.collection(COLLECTIONS.identityMappings).doc(identityId);
     const deletedIdentityRefs = deletedIdentityReferences(this.db, this.pseudonymKeyRing, identity.provider, identity.subject);
@@ -133,7 +133,7 @@ export class FirestoreUserStore implements UserStore {
       if (!Number.isSafeInteger(authorizationGeneration) || typeof authorizationGeneration !== "number" || authorizationGeneration <= 0) throw new Error("account_deleted");
       if (!Number.isSafeInteger(authorizationRotatedAtSeconds) || typeof authorizationRotatedAtSeconds !== "number" || authorizationRotatedAtSeconds < 0) throw new Error("account_deleted");
       if (identity.authTime <= authorizationRotatedAtSeconds) throw new Error("recent_reauthentication_required");
-      return Object.freeze({ firebaseSubject: identity.subject, authorizationGeneration });
+      return Object.freeze({ userId, firebaseSubject: identity.subject, authorizationGeneration });
     }, { readOnly: true });
   }
 

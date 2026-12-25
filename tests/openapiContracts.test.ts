@@ -87,7 +87,7 @@ test("unready runtime response matches the documented 503 schema", async () => {
 
 test("runtime parity uses the real app, normalizes parameters, and ignores automatic HEAD", async () => {
   const routes = await runtimeInventory();
-  assert.equal(routes.length, 78);
+  assert.equal(routes.length, 80);
   assert.equal(routes.find((route) => operationKey(route.method, route.path) === "GET /v1/bootstrap")?.securityProfile, "app_check_bearer");
   assert.equal(routes.find((route) => operationKey(route.method, route.path) === "POST /v1/account/registration")?.securityProfile, "app_check_verify_only_bearer");
   assert.equal(routes.find((route) => operationKey(route.method, route.path) === "POST /v1/account/session/exchange")?.securityProfile, "app_check_verify_only_bearer");
@@ -122,6 +122,24 @@ test("runtime parity rejects a wrong method", async () => {
   assert.ok(route);
   routes[routes.indexOf(route)] = { ...route, method: "POST", acceptsJson: true };
   assert.throws(() => assertRuntimeParity(routes, OPENAPI_DOCUMENT), /runtime_operation_missing_from_openapi:POST \/v1\/me/u);
+});
+
+test("website deletion routes stay off until PUBLIC_WEB_ORIGIN is configured", async () => {
+  const app = buildSecurityProbeApplication(testEnvironment());
+  await app.ready();
+  try {
+    const payload = { operationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", operationSecret: "c".repeat(64) };
+    const deletion = await app.inject({ method: "POST", url: "/v1/web/account/deletion", headers: { authorization: "Bearer patternly-security-probe-valid-token" }, payload });
+    assert.equal(deletion.statusCode, 404);
+    assert.equal(deletion.json().error.code, "web_unavailable");
+    const status = await app.inject({ method: "POST", url: "/v1/web/account/deletion/status", payload });
+    assert.equal(status.statusCode, 404);
+    assert.equal(status.json().error.code, "web_unavailable");
+    const preflight = await app.inject({ method: "OPTIONS", url: "/v1/web/account/deletion", headers: { origin: "https://patternly.it" } });
+    assert.equal(preflight.statusCode, 403);
+  } finally {
+    await app.close();
+  }
 });
 
 test("behavioral security probes exercise every protected profile", async () => {

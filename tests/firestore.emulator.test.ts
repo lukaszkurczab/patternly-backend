@@ -1688,6 +1688,59 @@ test("account deletion removes owned Firestore documents, preserves a tombstone,
   assert.equal(oldTokenResponse.statusCode, 401);
 });
 
+test("website deletion needs only a fresh browser sign-in, refuses a sign-in older than the last revocation, and resumes by operation secret", async () => {
+  const origin = testEnvironment.publicWebOrigin!;
+  const url = "/v1/web/account/deletion";
+  const payload = { operationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", operationSecret: "c".repeat(64) };
+  // A browser sign-in: a plain Firebase ID token, no App Check header and no generation claim.
+  const browser = await createAuthUser();
+  const { userId } = await registerAuthUser(context, browser);
+  const headers = { origin, authorization: `Bearer ${browser.idToken}` };
+  const userRef = firestore().collection(COLLECTIONS.users).doc(userId);
+
+  const preflight = await context.app.inject({ method: "OPTIONS", url, headers: { origin, "access-control-request-method": "POST" } });
+  assert.equal(preflight.statusCode, 204);
+  assert.equal(preflight.headers["access-control-allow-origin"], origin);
+  const foreignPreflight = await context.app.inject({ method: "OPTIONS", url, headers: { origin: "https://example.com" } });
+  assert.equal(foreignPreflight.statusCode, 403);
+  assert.equal(foreignPreflight.headers["access-control-allow-origin"], undefined);
+
+  const anonymous = await context.app.inject({ method: "POST", url, headers: { origin }, payload });
+  assert.equal(anonymous.statusCode, 401);
+  assert.equal(anonymous.json().error.code, "authentication_required");
+  const stranger = await context.app.inject({ method: "POST", url, headers: { origin, authorization: `Bearer ${(await createAuthUser()).idToken}` }, payload });
+  assert.equal(stranger.statusCode, 404);
+  assert.equal(stranger.json().error.code, "account_not_found");
+  const malformed = await context.app.inject({ method: "POST", url, headers, payload: { operationId: payload.operationId } });
+  assert.equal(malformed.statusCode, 400);
+
+  // Sessions were revoked after this sign-in: the stolen-token case must not delete anything.
+  await userRef.update({ authorizationRotatedAtSeconds: Math.floor(Date.now() / 1000) + 60 });
+  const revoked = await context.app.inject({ method: "POST", url, headers, payload });
+  assert.equal(revoked.statusCode, 401);
+  assert.equal(revoked.json().error.code, "recent_reauthentication_required");
+  assert.equal((await userRef.get()).exists, true);
+  await userRef.update({ authorizationRotatedAtSeconds: 0 });
+
+  const deleted = await context.app.inject({ method: "POST", url, headers, payload });
+  assert.equal(deleted.statusCode, 200, deleted.body);
+  assert.equal(deleted.json().status, "deleted");
+  assert.equal(deleted.headers["access-control-allow-origin"], origin);
+  assert.equal(deleted.headers["cache-control"], "private, no-store");
+  assert.equal((await userRef.get()).exists, false);
+  assert.equal(context.deletedSubjects.includes(browser.localId), true);
+
+  const status = await context.app.inject({ method: "POST", url: `${url}/status`, headers: { origin }, payload });
+  assert.equal(status.statusCode, 200);
+  assert.deepEqual(status.json(), { status: "complete", operationId: payload.operationId, proofId: deleted.json().proofId });
+  const wrongSecret = await context.app.inject({ method: "POST", url: `${url}/status`, headers: { origin }, payload: { ...payload, operationSecret: "d".repeat(64) } });
+  assert.equal(wrongSecret.statusCode, 404);
+  // The Firebase user is gone with the account, so the old token no longer verifies at all.
+  const again = await context.app.inject({ method: "POST", url, headers, payload });
+  assert.equal(again.statusCode, 401);
+  assert.equal(again.json().error.code, "authentication_required");
+});
+
 test("account deletion persists subjects and phases, resumes through the bound status route, and accepts Auth user-not-found", async () => {
   const auth = await createRegisteredAuthUser(context);
   const me = await context.app.inject({ method: "GET", url: "/v1/me", headers: { authorization: `Bearer ${auth.idToken}`, "x-firebase-appcheck": TEST_APP_CHECK_TOKEN } });

@@ -16,6 +16,7 @@ const environmentSchema = z.object({
   FIRESTORE_EMULATOR_HOST: z.string().optional(),
   ADMINISTRATOR_EMAIL: z.string().email().optional(),
   ADMIN_WEB_ORIGIN: z.string().optional(),
+  PUBLIC_WEB_ORIGIN: z.string().optional(),
   OPERATOR_OIDC_ISSUER: z.string().url().optional(),
   OPERATOR_OIDC_AUDIENCE: z.string().trim().min(1).max(512).optional(),
   OPERATOR_OIDC_JWKS_URL: z.string().url().optional(),
@@ -65,6 +66,8 @@ export type Environment = Readonly<{
   firebaseAuthIssuer: string | undefined;
   administratorEmail: string | undefined;
   adminWebOrigin: string | undefined;
+  /** Origin of the public website allowed to call /v1/web/ from a browser; unset keeps those routes off. */
+  publicWebOrigin: string | undefined;
   operatorAccess: Readonly<{
     issuer: string;
     audience: string;
@@ -143,6 +146,7 @@ export function loadEnvironment(source: NodeJS.ProcessEnv): Environment {
     firebaseAuthIssuer: value.FIREBASE_AUTH_ISSUER,
     administratorEmail: value.ADMINISTRATOR_EMAIL?.toLowerCase(),
     adminWebOrigin,
+    publicWebOrigin: parseWebOrigin(value.PUBLIC_WEB_ORIGIN, value.NODE_ENV, "invalid_public_web_origin"),
     operatorAccess,
     smtp: smtpConfiguration(value),
     reportRateLimitHashSecret: value.REPORT_RATE_LIMIT_HASH_SECRET,

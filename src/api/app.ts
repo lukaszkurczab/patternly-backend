@@ -580,6 +580,13 @@ function createBearerGuard(dependencies: ApplicationDependencies): RoutePreHandl
   return guard;
 }
 
+/** Bearer token only, no generation claim: a browser sign-in on the public website never carries one. */
+function createVerifyOnlyBearerGuard(dependencies: ApplicationDependencies): RoutePreHandler {
+  const guard: RoutePreHandler = async (request, reply) => { await protectIdentity(request, reply, dependencies); };
+  routeProtections.set(guard as RouteFunction, "bearer");
+  return guard;
+}
+
 function createAccountExportGuard(dependencies: ApplicationDependencies): RoutePreHandler {
   const guard: RoutePreHandler = async (request, reply) => {
     reply.header("cache-control", "private, no-store");
@@ -790,6 +797,20 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     }
     if (isAdminRoute && request.method === "OPTIONS") {
       if (typeof origin !== "string" || origin !== dependencies.environment.adminWebOrigin) return reply.code(403).send({ error: { code: "origin_not_allowed" } });
+      return reply.code(204).send();
+    }
+    // CORS lets the public website's browser call these routes; it authenticates nobody.
+    const publicWebOrigin = dependencies.environment.publicWebOrigin;
+    const isWebRoute = request.url.startsWith("/v1/web/");
+    const isPublicWebOrigin = publicWebOrigin !== undefined && origin === publicWebOrigin;
+    if (isWebRoute && isPublicWebOrigin) {
+      reply.header("access-control-allow-origin", publicWebOrigin);
+      reply.header("access-control-allow-headers", "authorization, content-type");
+      reply.header("access-control-allow-methods", "POST, OPTIONS");
+      reply.header("vary", "Origin");
+    }
+    if (isWebRoute && request.method === "OPTIONS") {
+      if (!isPublicWebOrigin) return reply.code(403).send({ error: { code: "origin_not_allowed" } });
       return reply.code(204).send();
     }
   });
@@ -1399,13 +1420,12 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     }
   });
 
-  app.post("/v1/account/deletion", { preHandler: routeGuard("app_check_bearer", dependencies) }, async (request, reply) => {
-    if (!requireRecentReauthentication(request, reply)) return;
-    const parsed = accountDeletionRequestSchema.safeParse(request.body);
+  const deleteAccountAndReply = async (reply: FastifyReply, body: unknown, userId: string, authorizationGeneration: number) => {
+    const parsed = accountDeletionRequestSchema.safeParse(body);
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
     try {
       const lifecycle = requireStores(dependencies).accountLifecycle;
-      const result = await lifecycle.deleteAccount(request.userId!, request.expectedAuthorizationGeneration!, parsed.data.operationId, parsed.data.operationSecret);
+      const result = await lifecycle.deleteAccount(userId, authorizationGeneration, parsed.data.operationId, parsed.data.operationSecret);
       return reply.code(200).send(await lifecycle.completeDeletion(result.operationId, result.proofId));
     } catch (error) {
       if (error instanceof Error && ["remote_deletion_pending", "session_revocation_failed"].includes(error.message)) return reply.code(503).send({ error: { code: "remote_deletion_pending" } });
@@ -1413,6 +1433,30 @@ export function buildApplication(dependencies: ApplicationDependencies) {
       if (error instanceof Error && ["account_deleted", "authorization_generation_required", "authorization_generation_invalid"].includes(error.message)) return reply.code(401).send({ error: { code: errorCode(error) } });
       throw error;
     }
+  };
+
+  app.post("/v1/account/deletion", { preHandler: routeGuard("app_check_bearer", dependencies) }, async (request, reply) => {
+    if (!requireRecentReauthentication(request, reply)) return;
+    return deleteAccountAndReply(reply, request.body, request.userId!, request.expectedAuthorizationGeneration!);
+  });
+
+  // Account deletion from the public website. No App Check (a browser has none): the proof of
+  // intent is a Firebase sign-in at most RECENT_AUTH_SECONDS old and newer than the last session
+  // revocation, which is what the app route requires as well. Off until PUBLIC_WEB_ORIGIN is set.
+  app.post("/v1/web/account/deletion", { preHandler: createVerifyOnlyBearerGuard(dependencies) }, async (request, reply) => {
+    reply.header("cache-control", "private, no-store");
+    if (dependencies.environment.publicWebOrigin === undefined) return reply.code(404).send({ error: { code: "web_unavailable" } });
+    if (!requireRecentReauthentication(request, reply)) return;
+    let account: Awaited<ReturnType<BackendStores["users"]["pinSessionAuthorization"]>>;
+    try {
+      account = await requireStores(dependencies).users.pinSessionAuthorization(request.authenticatedIdentity!);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "account_not_found") return reply.code(404).send({ error: { code: message } });
+      if (message === "account_deleted" || message === "recent_reauthentication_required") return reply.code(401).send({ error: { code: message } });
+      throw error;
+    }
+    return deleteAccountAndReply(reply, request.body, account.userId, account.authorizationGeneration);
   });
 
   app.get("/v1/public/deletion-proofs/:proofId", { preHandler: routeGuard("app_check_only", dependencies) }, async (request, reply) => {
@@ -1423,12 +1467,19 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     return reply.code(200).send(proof);
   });
 
-  app.post("/v1/public/deletion-operations/status", { preHandler: routeGuard("app_check_only", dependencies) }, async (request, reply) => {
+  const resumeDeletionAndReply = async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = publicDeletionStatusSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(404).send({ error: { code: "not_found" } });
     const status = await requireStores(dependencies).accountLifecycle.resumeDeletion(parsed.data.operationId, parsed.data.operationSecret);
     if (!status) return reply.code(404).send({ error: { code: "not_found" } });
     return reply.code(200).send(status);
+  };
+  app.post("/v1/public/deletion-operations/status", { preHandler: routeGuard("app_check_only", dependencies) }, resumeDeletionAndReply);
+  // The deleted account can no longer sign in, so the operation's own 256-bit secret is the credential.
+  app.post("/v1/web/account/deletion/status", async (request, reply) => {
+    reply.header("cache-control", "private, no-store");
+    if (dependencies.environment.publicWebOrigin === undefined) return reply.code(404).send({ error: { code: "web_unavailable" } });
+    return resumeDeletionAndReply(request, reply);
   });
 
   app.get("/v1/tracks", { preHandler: routeGuard("app_check_bearer", dependencies) }, async (request, reply) => sendComponentResult(reply, await readTracksResult(dependencies, request.userId!)));
