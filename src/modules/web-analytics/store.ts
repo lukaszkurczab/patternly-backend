@@ -9,6 +9,7 @@ const count = (value: unknown): number => typeof value === "number" ? value : 0;
 
 export interface WebAnalyticsStore {
   record(view: WebPageView, at?: Date): Promise<void>;
+  recordDemoAnswer(at?: Date): Promise<void>;
   report(days: number, at?: Date): Promise<WebAnalyticsReport>;
 }
 
@@ -26,13 +27,19 @@ export class FirestoreWebAnalyticsStore implements WebAnalyticsStore {
     }, { merge: true });
   }
 
+  public async recordDemoAnswer(at = new Date()): Promise<void> {
+    await this.db.collection(COLLECTIONS.webAnalyticsDays).doc(dayId(at.getTime())).set({ demoAnswers: FieldValue.increment(1) }, { merge: true });
+  }
+
   /** The last `days` UTC days, ending with the unfinished today, and the same number of days before them. */
   public async report(days: number, at = new Date()): Promise<WebAnalyticsReport> {
     const ids = Array.from({ length: days * 2 }, (_, index) => dayId(at.getTime() - (days * 2 - 1 - index) * DAY_MS));
     const rows = await this.db.collection(COLLECTIONS.webAnalyticsDays)
       .where(FieldPath.documentId(), ">=", ids[0]!).where(FieldPath.documentId(), "<=", ids.at(-1)!).get();
     const stored = new Map(rows.docs.map((row) => [row.id, row.data()]));
-    const all = ids.map((date) => ({ date, visits: count(stored.get(date)?.visits), views: count(stored.get(date)?.views) }));
+    const all = ids.map((date) => ({
+      date, visits: count(stored.get(date)?.visits), views: count(stored.get(date)?.views), demoAnswers: count(stored.get(date)?.demoAnswers),
+    }));
     const current = ids.slice(days).map((date) => stored.get(date));
     return {
       now: total(all.slice(days)),
@@ -45,7 +52,8 @@ export class FirestoreWebAnalyticsStore implements WebAnalyticsStore {
 }
 
 function total(rows: readonly WebAnalyticsFigures[]): WebAnalyticsFigures {
-  return { visits: rows.reduce((sum, row) => sum + row.visits, 0), views: rows.reduce((sum, row) => sum + row.views, 0) };
+  const sum = (name: keyof WebAnalyticsFigures) => rows.reduce((result, row) => result + row[name], 0);
+  return { visits: sum("visits"), views: sum("views"), demoAnswers: sum("demoAnswers") };
 }
 
 function ranked(maps: readonly unknown[]): readonly WebAnalyticsRanked[] {

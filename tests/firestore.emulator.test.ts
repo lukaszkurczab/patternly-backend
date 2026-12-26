@@ -1699,10 +1699,14 @@ test("website page views become daily totals without any trace of the visitor", 
   assert.equal((await send({ page: "/", channel: "Direct" })).statusCode, 202);
   assert.equal((await send({ page: "/privacy", channel: null })).statusCode, 202);
   assert.equal((await send({ page: "/someone@example.com", channel: "Referral" })).statusCode, 202);
+  const answer = (payload: object, from = origin) => context.app.inject({ method: "POST", url: "/v1/web/analytics/demo-answers", headers: { origin: from }, payload });
+  assert.equal((await answer({}, "https://example.com")).statusCode, 403);
+  assert.equal((await answer({ correct: true })).statusCode, 400);
+  assert.equal((await answer({})).statusCode, 202);
 
   const rows = await firestore().collection(COLLECTIONS.webAnalyticsDays).where("views", ">", 0).get();
   const stored = rows.docs.filter((row) => row.id >= new Date(before).toISOString().slice(0, 10)).map((row) => row.data());
-  assert.deepEqual(stored, [{ views: 3, visits: 2, pages: { "/": 1, "/privacy": 1, other: 1 }, channels: { Direct: 1, Referral: 1 } }]);
+  assert.deepEqual(stored, [{ views: 3, visits: 2, pages: { "/": 1, "/privacy": 1, other: 1 }, channels: { Direct: 1, Referral: 1 }, demoAnswers: 1 }]);
 
   const store = context.stores.webAnalytics;
   const at = new Date("2020-03-14T10:00:00.000Z");
@@ -1713,13 +1717,15 @@ test("website page views become daily totals without any trace of the visitor", 
   await store.record({ page: "/", channel: "Direct" }, day("2020-03-07"));
   await store.record({ page: "/", channel: "Direct" }, day("2020-02-29"));
   await store.record({ page: "/", channel: "Direct" }, day("2020-03-15"));
+  await store.recordDemoAnswer(day("2020-03-14"));
+  await store.recordDemoAnswer(day("2020-03-07"));
   const report = await store.report(7, at);
-  assert.deepEqual(report.now, { visits: 2, views: 3 });
-  assert.deepEqual(report.before, { visits: 1, views: 1 });
+  assert.deepEqual(report.now, { visits: 2, views: 3, demoAnswers: 1 });
+  assert.deepEqual(report.before, { visits: 1, views: 1, demoAnswers: 1 });
   assert.equal(report.days.length, 7);
-  assert.deepEqual(report.days[0], { date: "2020-03-08", visits: 1, views: 1 });
-  assert.deepEqual(report.days[1], { date: "2020-03-09", visits: 0, views: 0 });
-  assert.deepEqual(report.days[6], { date: "2020-03-14", visits: 1, views: 2 });
+  assert.deepEqual(report.days[0], { date: "2020-03-08", visits: 1, views: 1, demoAnswers: 0 });
+  assert.deepEqual(report.days[1], { date: "2020-03-09", visits: 0, views: 0, demoAnswers: 0 });
+  assert.deepEqual(report.days[6], { date: "2020-03-14", visits: 1, views: 2, demoAnswers: 1 });
   assert.deepEqual(report.channels, [{ name: "Organic Search", value: 2 }]);
   assert.deepEqual(report.pages, [{ name: "/", value: 2 }, { name: "/privacy", value: 1 }]);
 });

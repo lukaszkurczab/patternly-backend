@@ -21,14 +21,17 @@ export const webPageViewSchema = z.object({
 }).strict();
 export type WebPageView = z.infer<typeof webPageViewSchema>;
 
+/** The practice question on the home page was checked. Nothing about the answer is accepted. */
+export const webDemoAnswerSchema = z.object({}).strict();
+
 export const webAnalyticsQuerySchema = z.object({ days: z.enum(["7", "28", "90"]).transform(Number) }).strict();
 
-export type WebAnalyticsFigures = Readonly<{ visits: number; views: number }>;
+export type WebAnalyticsFigures = Readonly<{ visits: number; views: number; demoAnswers: number }>;
 export type WebAnalyticsRanked = Readonly<{ name: string; value: number }>;
 export type WebAnalyticsReport = Readonly<{
   now: WebAnalyticsFigures;
   before: WebAnalyticsFigures;
-  days: readonly Readonly<{ date: string; visits: number; views: number }>[];
+  days: readonly (WebAnalyticsFigures & Readonly<{ date: string }>)[];
   channels: readonly WebAnalyticsRanked[];
   pages: readonly WebAnalyticsRanked[];
 }>;

@@ -69,7 +69,7 @@ test("operator routes use the production verifier for exact-scope authorization 
 });
 
 test("website totals need their own operator action and a closed range", async () => {
-  const report = { now: { visits: 1, views: 2 }, before: { visits: 0, views: 0 }, days: [{ date: "2026-12-25", visits: 1, views: 2 }], channels: [{ name: "Direct", value: 1 }], pages: [{ name: "/", value: 2 }] };
+  const report = { now: { visits: 1, views: 2, demoAnswers: 1 }, before: { visits: 0, views: 0, demoAnswers: 0 }, days: [{ date: "2026-12-25", visits: 1, views: 2, demoAnswers: 1 }], channels: [{ name: "Direct", value: 1 }], pages: [{ name: "/", value: 2 }] };
   const ranges: number[] = [];
   const stores = { webAnalytics: { report: async (days: number) => { ranges.push(days); return report; } } };
   const allowed = buildApplication(makeDependencies(stores, ["analytics:read"]));
