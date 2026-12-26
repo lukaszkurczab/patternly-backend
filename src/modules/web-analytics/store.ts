@@ -26,9 +26,9 @@ export class FirestoreWebAnalyticsStore implements WebAnalyticsStore {
     }, { merge: true });
   }
 
-  /** The last `days` full UTC days, ending yesterday, and the same number of days before them. */
+  /** The last `days` UTC days, ending with the unfinished today, and the same number of days before them. */
   public async report(days: number, at = new Date()): Promise<WebAnalyticsReport> {
-    const ids = Array.from({ length: days * 2 }, (_, index) => dayId(at.getTime() - (days * 2 - index) * DAY_MS));
+    const ids = Array.from({ length: days * 2 }, (_, index) => dayId(at.getTime() - (days * 2 - 1 - index) * DAY_MS));
     const rows = await this.db.collection(COLLECTIONS.webAnalyticsDays)
       .where(FieldPath.documentId(), ">=", ids[0]!).where(FieldPath.documentId(), "<=", ids.at(-1)!).get();
     const stored = new Map(rows.docs.map((row) => [row.id, row.data()]));

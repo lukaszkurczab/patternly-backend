@@ -1705,7 +1705,7 @@ test("website page views become daily totals without any trace of the visitor", 
   assert.deepEqual(stored, [{ views: 3, visits: 2, pages: { "/": 1, "/privacy": 1, other: 1 }, channels: { Direct: 1, Referral: 1 } }]);
 
   const store = context.stores.webAnalytics;
-  const at = new Date("2020-03-15T10:00:00.000Z");
+  const at = new Date("2020-03-14T10:00:00.000Z");
   const day = (date: string) => new Date(`${date}T23:59:59.000Z`);
   await store.record({ page: "/", channel: "Organic Search" }, day("2020-03-14"));
   await store.record({ page: "/privacy", channel: null }, day("2020-03-14"));

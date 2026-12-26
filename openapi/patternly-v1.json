@@ -9426,7 +9426,7 @@
       "x-patternly-security-profile": "operator",
       "x-patternly-consumer-scope": "backend-only",
       "get": {
-        "description": "Daily website totals for the last full UTC days, ending yesterday, with the same number of preceding days for comparison. A visit is a page view that did not come from another Patternly page.",
+        "description": "Daily website totals for the last UTC days, ending with the unfinished current day, with the same number of preceding days for comparison. A visit is a page view that did not come from another Patternly page.",
         "parameters": [
           {
             "name": "days",
