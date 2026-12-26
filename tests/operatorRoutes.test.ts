@@ -68,6 +68,38 @@ test("operator routes use the production verifier for exact-scope authorization 
   } finally { await app.close(); }
 });
 
+test("website totals need their own operator action and a closed range", async () => {
+  const report = { now: { visits: 1, views: 2 }, before: { visits: 0, views: 0 }, days: [{ date: "2026-12-25", visits: 1, views: 2 }], channels: [{ name: "Direct", value: 1 }], pages: [{ name: "/", value: 2 }] };
+  const ranges: number[] = [];
+  const stores = { webAnalytics: { report: async (days: number) => { ranges.push(days); return report; } } };
+  const allowed = buildApplication(makeDependencies(stores, ["analytics:read"]));
+  const denied = buildApplication(makeDependencies(stores, ["content_reports:read"]));
+  try {
+    const response = await allowed.inject({ method: "GET", url: "/v1/operator/web-analytics?days=28", headers: auth });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), report);
+    assert.equal((await allowed.inject({ method: "GET", url: "/v1/operator/web-analytics?days=365", headers: auth })).statusCode, 400);
+    assert.equal((await denied.inject({ method: "GET", url: "/v1/operator/web-analytics?days=28", headers: auth })).statusCode, 401);
+    assert.deepEqual(ranges, [28]);
+  } finally { await allowed.close(); await denied.close(); }
+});
+
+test("page views are refused without a website origin and above the per-minute ceiling", async () => {
+  let recorded = 0;
+  const dependencies = makeDependencies({ webAnalytics: { record: async () => { recorded += 1; } } });
+  const send = (app: ReturnType<typeof buildApplication>) => app.inject({ method: "POST", url: "/v1/web/analytics/page-views", headers: { origin: "https://patternly.test" }, payload: { page: "/", channel: null } });
+  const off = buildApplication(dependencies);
+  const on = buildApplication({ ...dependencies, environment: { ...dependencies.environment, publicWebOrigin: "https://patternly.test" } });
+  try {
+    assert.equal((await send(off)).json().error.code, "web_unavailable");
+    // More than two full minutes' worth, so the ceiling is reached even when the clock minute turns mid-test.
+    const statuses: number[] = [];
+    for (let index = 0; index < 241; index += 1) statuses.push((await send(on)).statusCode);
+    assert.ok(statuses.includes(429));
+    assert.equal(recorded, statuses.filter((status) => status === 202).length);
+  } finally { await off.close(); await on.close(); }
+});
+
 test("unconfigured operator access is explicit and no-store", async () => {
   const app = buildApplication(makeDependencies({}, actions, false));
   try {

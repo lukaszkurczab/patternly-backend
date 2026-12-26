@@ -13,6 +13,7 @@ export const OPERATOR_ACTIONS = [
   "security_incidents:create",
   "security_incidents:read",
   "security_incidents:action",
+  "analytics:read",
 ] as const;
 
 export const operatorActionSchema = z.enum(OPERATOR_ACTIONS);

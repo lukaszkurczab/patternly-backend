@@ -11,6 +11,7 @@ export const COLLECTIONS = Object.freeze({
   deletedIdentities: "deletedIdentities",
   identityMappings: "identityMappings",
   rateLimitBuckets: "rateLimitBuckets",
+  webAnalyticsDays: "webAnalyticsDays",
   recoveryCodeIndex: "recoveryCodeIndex",
   accountRecoveryOperations: "accountRecoveryOperations",
   accountRecoveryOperationResults: "accountRecoveryOperationResults",
