@@ -2,6 +2,7 @@ import { FirestorePurchaseCorrelation } from "../../modules/billing/purchaseCorr
 import type { FirestoreRuntime } from "./client.js";
 import { FirestoreContentVersionStore, type ContentVersionStore } from "../../modules/content/store.js";
 import { FirestoreContentReportStore } from "../../modules/content-reports/store.js";
+import { FirestoreAppAnalyticsStore, type AppAnalyticsStore } from "../../modules/app-analytics/store.js";
 import { FirestoreWebAnalyticsStore, type WebAnalyticsStore } from "../../modules/web-analytics/store.js";
 import type { ContentReportStore } from "../../modules/content-reports/contracts.js";
 import { FirestoreDeviceStore, type DeviceStore } from "../../modules/devices/store.js";
@@ -35,6 +36,7 @@ export type BackendStores = Readonly<{
   content: ContentVersionStore;
   contentReports: ContentReportStore;
   webAnalytics: WebAnalyticsStore;
+  appAnalytics: AppAnalyticsStore;
   accountLifecycle: AccountLifecycleStore;
   admin: AdminStore;
   programPlan: ProgramPlanStore;
@@ -74,6 +76,7 @@ export function createFirestoreStores(runtime: FirestoreRuntime, environment: En
     content: new FirestoreContentVersionStore(runtime.db),
     contentReports,
     webAnalytics: new FirestoreWebAnalyticsStore(runtime.db),
+    appAnalytics: new FirestoreAppAnalyticsStore(runtime.db),
     accountLifecycle: new FirestoreAccountLifecycleStore(runtime.db, firebaseAuth, pseudonymKeyRing, deletionOverride ?? revenueCatDeletion),
     admin: new FirestoreAdminStore(runtime.db, environment.adminContentRoot, environment.adminContentReleaseId),
     programPlan: new FirestoreProgramPlanStore(runtime.db),
