@@ -1724,6 +1724,41 @@ test("website page views become daily totals without any trace of the visitor", 
   assert.deepEqual(report.pages, [{ name: "/", value: 2 }, { name: "/privacy", value: 1 }]);
 });
 
+test("app counts become daily totals without any trace of the person", async () => {
+  const send = (payload: object, headers: Record<string, string> = { "x-firebase-appcheck": TEST_APP_CHECK_TOKEN }) => context.app.inject({ method: "POST", url: "/v1/app/analytics/counts", headers, payload });
+  const session = { trackId: "microsoft-azure-ai-fundamentals-ai-901", modeId: "certification-focus-practice" };
+  assert.equal((await send({ event: "device_active" }, {})).statusCode, 401);
+  assert.equal((await send({ event: "answer_given" })).statusCode, 400);
+  assert.equal((await send({ event: "session_started" })).statusCode, 400);
+  assert.equal((await send({ event: "device_active", accountId: "u-1" })).statusCode, 400);
+  assert.equal((await send({ event: "session_completed", ...session, score: 80 })).statusCode, 400);
+  const before = Date.now();
+  assert.equal((await send({ event: "device_active" })).statusCode, 202);
+  assert.equal((await send({ event: "session_started", ...session })).statusCode, 202);
+  assert.equal((await send({ event: "session_started", trackId: "someone@example.com", modeId: "private note" })).statusCode, 202);
+  const rows = await firestore().collection(COLLECTIONS.appAnalyticsDays).where("device_active", ">", 0).get();
+  const stored = rows.docs.filter((row) => row.id >= new Date(before).toISOString().slice(0, 10)).map((row) => row.data());
+  assert.deepEqual(stored, [{ device_active: 1, session_started: 2, sessions: {
+    [session.trackId]: { [session.modeId]: { session_started: 1 } }, other: { other: { session_started: 1 } },
+  } }]);
+
+  const store = context.stores.appAnalytics;
+  const day = (date: string) => new Date(`${date}T23:59:59.000Z`);
+  await store.record({ event: "device_active" }, day("2020-03-14"));
+  await store.record({ event: "returned_after_seven_days" }, day("2020-03-14"));
+  await store.record({ event: "session_started", ...session }, day("2020-03-14"));
+  await store.record({ event: "session_started", ...session }, day("2020-03-08"));
+  await store.record({ event: "session_completed", ...session }, day("2020-03-08"));
+  await store.record({ event: "first_session_completed" }, day("2020-03-07"));
+  await store.record({ event: "premium_opened" }, day("2020-02-29"));
+  const report = await store.report(7, new Date("2020-03-14T10:00:00.000Z"));
+  assert.deepEqual(report.now, { activeDevices: 1, firstSessions: 0, returns: 1, sessionsStarted: 2, sessionsCompleted: 1, premiumOpens: 0 });
+  assert.deepEqual(report.before, { activeDevices: 0, firstSessions: 1, returns: 0, sessionsStarted: 0, sessionsCompleted: 0, premiumOpens: 0 });
+  assert.equal(report.days.length, 7);
+  assert.equal(report.days[0]!.date, "2020-03-08");
+  assert.deepEqual(report.sessions, [{ ...session, started: 2, completed: 1 }]);
+});
+
 test("website deletion needs only a fresh browser sign-in, refuses a sign-in older than the last revocation, and resumes by operation secret", async () => {
   const origin = testEnvironment.publicWebOrigin!;
   const url = "/v1/web/account/deletion";

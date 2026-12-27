@@ -9609,6 +9609,343 @@
         "x-patternly-consumer-scope": "backend-only"
       }
     },
+    "/v1/app/analytics/counts": {
+      "x-patternly-security-profile": "app_check_only",
+      "x-patternly-consumer-scope": "mobile",
+      "post": {
+        "security": [
+          {
+            "appCheckAuth": []
+          }
+        ],
+        "description": "Add one to a daily total of mobile app use, sent only after the person agreed in the app. No account, device identifier, answer or result is accepted or stored",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppCount"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "accepted"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid count; invalid_request before every guard and handler when a JSON content-type carries an empty or malformed body or a body that does not match Content-Length",
+            "x-patternly-error-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "App Check token is missing or invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large before every guard and handler when the raw body exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type before every guard and handler when a body carries a content-type other than application/json or text/plain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many counts in this minute",
+            "x-patternly-error-codes": [
+              "app_count_rate_limited"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_v1_app_analytics_counts",
+        "x-patternly-security-profile": "app_check_only",
+        "x-patternly-consumer-scope": "mobile"
+      }
+    },
+    "/v1/operator/app-analytics": {
+      "x-patternly-security-profile": "operator",
+      "x-patternly-consumer-scope": "backend-only",
+      "get": {
+        "description": "Daily mobile app totals for the last UTC days, ending with the unfinished current day, with the same number of preceding days for comparison. Active devices are counted once per day, so a device used on three days counts three times.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7",
+                "28",
+                "90"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "App totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "now",
+                    "before",
+                    "days",
+                    "sessions"
+                  ],
+                  "properties": {
+                    "now": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "activeDevices",
+                        "firstSessions",
+                        "returns",
+                        "sessionsStarted",
+                        "sessionsCompleted",
+                        "premiumOpens"
+                      ],
+                      "properties": {
+                        "activeDevices": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "firstSessions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "returns": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sessionsStarted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sessionsCompleted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "premiumOpens": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "before": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "activeDevices",
+                        "firstSessions",
+                        "returns",
+                        "sessionsStarted",
+                        "sessionsCompleted",
+                        "premiumOpens"
+                      ],
+                      "properties": {
+                        "activeDevices": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "firstSessions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "returns": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sessionsStarted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sessionsCompleted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "premiumOpens": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "date",
+                          "activeDevices",
+                          "firstSessions",
+                          "returns",
+                          "sessionsStarted",
+                          "sessionsCompleted",
+                          "premiumOpens"
+                        ],
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "activeDevices": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "firstSessions": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "returns": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "sessionsStarted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "sessionsCompleted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "premiumOpens": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "trackId",
+                          "modeId",
+                          "started",
+                          "completed"
+                        ],
+                        "properties": {
+                          "trackId": {
+                            "type": "string"
+                          },
+                          "modeId": {
+                            "type": "string"
+                          },
+                          "started": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "completed": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range",
+            "x-patternly-error-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Operator token is invalid or lacks this action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Operator access is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_v1_operator_app_analytics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-patternly-security-profile": "operator",
+        "x-patternly-consumer-scope": "backend-only"
+      }
+    },
     "/v1/operator/content-reports": {
       "x-patternly-security-profile": "operator",
       "x-patternly-consumer-scope": "backend-only",
@@ -13787,6 +14124,54 @@
             "description": "Null when the visitor came from another Patternly page"
           }
         }
+      },
+      "AppCount": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "enum": [
+                  "device_active",
+                  "first_session_completed",
+                  "returned_after_seven_days",
+                  "premium_opened"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "trackId",
+              "modeId"
+            ],
+            "properties": {
+              "event": {
+                "enum": [
+                  "session_started",
+                  "session_completed"
+                ]
+              },
+              "trackId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "modeId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            }
+          }
+        ]
       },
       "PublicDeletionStatus": {
         "type": "object",

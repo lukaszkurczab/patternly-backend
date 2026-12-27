@@ -100,6 +100,19 @@ test("page views are refused without a website origin and above the per-minute c
   } finally { await off.close(); await on.close(); }
 });
 
+test("app totals need the analytics action and a closed range", async () => {
+  const ranges: number[] = [];
+  const stores = { appAnalytics: { report: async (days: number) => { ranges.push(days); return { days: [] }; } } };
+  const allowed = buildApplication(makeDependencies(stores, ["analytics:read"]));
+  const denied = buildApplication(makeDependencies(stores, ["content_reports:read"]));
+  try {
+    assert.equal((await allowed.inject({ method: "GET", url: "/v1/operator/app-analytics?days=7", headers: auth })).statusCode, 200);
+    assert.equal((await allowed.inject({ method: "GET", url: "/v1/operator/app-analytics?days=365", headers: auth })).statusCode, 400);
+    assert.equal((await denied.inject({ method: "GET", url: "/v1/operator/app-analytics?days=7", headers: auth })).statusCode, 401);
+    assert.deepEqual(ranges, [7]);
+  } finally { await allowed.close(); await denied.close(); }
+});
+
 test("unconfigured operator access is explicit and no-store", async () => {
   const app = buildApplication(makeDependencies({}, actions, false));
   try {

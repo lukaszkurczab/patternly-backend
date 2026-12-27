@@ -16,6 +16,7 @@ import { OPENAPI_DOCUMENT } from "./openapi.js";
 import { authenticateIdentity, authenticateRequest } from "../modules/auth/request.js";
 import type { AuthenticatedIdentity } from "../modules/auth/contracts.js";
 import type { BackendStores } from "../infrastructure/firestore/stores.js";
+import { appAnalyticsQuerySchema, appCountSchema } from "../modules/app-analytics/contracts.js";
 import { webAnalyticsQuerySchema, webPageViewSchema } from "../modules/web-analytics/contracts.js";
 import type { PrivacyRequestDetails } from "../modules/privacy-requests/store.js";
 import { isSyncRequestWithinBudget, parseProgressPageToken, syncRequestSchema, type ProgressPageToken, type ProgressReadCondition, type ProgressSyncState } from "../modules/progress/contracts.js";
@@ -214,6 +215,18 @@ function logAccountSyncRejection(request: FastifyRequest, stage: AccountSyncReje
 }
 
 const WEB_PAGE_VIEWS_PER_MINUTE = 120;
+const APP_COUNTS_PER_MINUTE = 600;
+
+/** A per-process ceiling that bounds Firestore cost under abuse without having to remember who called. */
+function minuteCeiling(limit: number): () => boolean {
+  let minute = 0;
+  let used = 0;
+  return () => {
+    const current = Math.floor(Date.now() / 60_000);
+    if (current !== minute) { minute = current; used = 0; }
+    return ++used <= limit;
+  };
+}
 
 function requireStores(dependencies: ApplicationDependencies): BackendStores {
   if (!dependencies.stores) throw new Error("firestore_not_ready");
@@ -1484,10 +1497,9 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     if (dependencies.environment.publicWebOrigin === undefined) return reply.code(404).send({ error: { code: "web_unavailable" } });
     return resumeDeletionAndReply(request, reply);
   });
-  // Anonymous by design: the request carries no identifier and only daily counters are stored. The per-process
-  // ceiling bounds Firestore cost under abuse without having to remember who called.
-  let pageViewMinute = 0;
-  let pageViewsThisMinute = 0;
+  // Anonymous by design: neither request carries an identifier and only daily counters are stored.
+  const pageViewAllowed = minuteCeiling(WEB_PAGE_VIEWS_PER_MINUTE);
+  const appCountAllowed = minuteCeiling(APP_COUNTS_PER_MINUTE);
   app.post("/v1/web/analytics/page-views", async (request, reply) => {
     reply.header("cache-control", "private, no-store");
     const { publicWebOrigin } = dependencies.environment;
@@ -1495,10 +1507,16 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     if (request.headers.origin !== publicWebOrigin) return reply.code(403).send({ error: { code: "origin_not_allowed" } });
     const parsed = webPageViewSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
-    const minute = Math.floor(Date.now() / 60_000);
-    if (minute !== pageViewMinute) { pageViewMinute = minute; pageViewsThisMinute = 0; }
-    if (++pageViewsThisMinute > WEB_PAGE_VIEWS_PER_MINUTE) return reply.code(429).send({ error: { code: "page_view_rate_limited" } });
+    if (!pageViewAllowed()) return reply.code(429).send({ error: { code: "page_view_rate_limited" } });
     await requireStores(dependencies).webAnalytics.record(parsed.data);
+    return reply.code(202).send({ accepted: true });
+  });
+  app.post("/v1/app/analytics/counts", { preHandler: routeGuard("app_check_only", dependencies) }, async (request, reply) => {
+    reply.header("cache-control", "private, no-store");
+    const parsed = appCountSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
+    if (!appCountAllowed()) return reply.code(429).send({ error: { code: "app_count_rate_limited" } });
+    await requireStores(dependencies).appAnalytics.record(parsed.data);
     return reply.code(202).send({ accepted: true });
   });
 
@@ -1568,6 +1586,11 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     const parsed = webAnalyticsQuerySchema.safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
     return requireStores(dependencies).webAnalytics.report(parsed.data.days);
+  });
+  app.get("/v1/operator/app-analytics", { preHandler: routeGuard("operator", dependencies, "analytics:read") }, async (request, reply) => {
+    const parsed = appAnalyticsQuerySchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
+    return requireStores(dependencies).appAnalytics.report(parsed.data.days);
   });
   app.get("/v1/operator/content-reports", { preHandler: routeGuard("operator", dependencies, "content_reports:read") }, async (request, reply) => {
     const parsed = z.object({ cursor: z.string().max(2048).optional(), due: z.enum(["true", "false"]).optional() }).strict().safeParse(request.query);

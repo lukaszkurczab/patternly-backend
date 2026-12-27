@@ -3,9 +3,9 @@ import { COLLECTIONS } from "../../infrastructure/firestore/paths.js";
 import { isRecord } from "../../infrastructure/firestore/values.js";
 import type { WebAnalyticsFigures, WebAnalyticsRanked, WebAnalyticsReport, WebPageView } from "./contracts.js";
 
-const DAY_MS = 86_400_000;
-const dayId = (millis: number): string => new Date(millis).toISOString().slice(0, 10);
-const count = (value: unknown): number => typeof value === "number" ? value : 0;
+export const DAY_MS = 86_400_000;
+export const dayId = (millis: number): string => new Date(millis).toISOString().slice(0, 10);
+export const count = (value: unknown): number => typeof value === "number" ? value : 0;
 
 export interface WebAnalyticsStore {
   record(view: WebPageView, at?: Date): Promise<void>;
