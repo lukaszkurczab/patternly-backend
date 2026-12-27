@@ -31,3 +31,12 @@ test("RevenueCat parser rejects incomplete payloads and reducer rejects future t
   assert.equal(revenueCatEventSchema.safeParse({}).success, false);
   assert.throws(() => reduceRevenueCatEvent(event("RENEWAL", { event_timestamp_ms: 1_000_000 }), 0, 10), /event_timestamp_future/u);
 });
+
+test("RevenueCat parser treats null as a missing field and accepts events without an app", () => {
+  const parsed = event("TEST", { entitlement_ids: null, transaction_id: null, original_transaction_id: null, expiration_at_ms: null });
+  assert.equal("entitlement_ids" in parsed, false);
+  assert.equal(parsed.transaction_id, undefined);
+  assert.equal(reduceRevenueCatEvent(event("INITIAL_PURCHASE", { expiration_at_ms: null }), 10_000)?.expiresAtMs, null);
+  assert.equal(event("INITIAL_PURCHASE", { app_id: undefined, store: "PROMOTIONAL" }).app_id, undefined);
+  for (const required of ["id", "type", "event_timestamp_ms", "environment"]) assert.throws(() => event("TEST", { [required]: null }));
+});
