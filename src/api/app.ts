@@ -17,7 +17,7 @@ import { authenticateIdentity, authenticateRequest } from "../modules/auth/reque
 import type { AuthenticatedIdentity } from "../modules/auth/contracts.js";
 import type { BackendStores } from "../infrastructure/firestore/stores.js";
 import { appAnalyticsQuerySchema, appCountSchema } from "../modules/app-analytics/contracts.js";
-import { webAnalyticsQuerySchema, webPageViewSchema } from "../modules/web-analytics/contracts.js";
+import { webAnalyticsQuerySchema, webDemoAnswerSchema, webPageViewSchema } from "../modules/web-analytics/contracts.js";
 import type { PrivacyRequestDetails } from "../modules/privacy-requests/store.js";
 import { isSyncRequestWithinBudget, parseProgressPageToken, syncRequestSchema, type ProgressPageToken, type ProgressReadCondition, type ProgressSyncState } from "../modules/progress/contracts.js";
 import { BOOTSTRAP_PROGRESS_PAGE_SIZE, BootstrapQueryError, bootstrapServerTiming, composeBootstrap, parseBootstrapQuery, type BootstrapComponentResult, type BootstrapQuery } from "../modules/bootstrap/contracts.js";
@@ -214,7 +214,7 @@ function logAccountSyncRejection(request: FastifyRequest, stage: AccountSyncReje
   );
 }
 
-const WEB_PAGE_VIEWS_PER_MINUTE = 120;
+const WEB_COUNTS_PER_MINUTE = 120;
 const APP_COUNTS_PER_MINUTE = 600;
 
 /** A per-process ceiling that bounds Firestore cost under abuse without having to remember who called. */
@@ -1497,20 +1497,22 @@ export function buildApplication(dependencies: ApplicationDependencies) {
     if (dependencies.environment.publicWebOrigin === undefined) return reply.code(404).send({ error: { code: "web_unavailable" } });
     return resumeDeletionAndReply(request, reply);
   });
-  // Anonymous by design: neither request carries an identifier and only daily counters are stored.
-  const pageViewAllowed = minuteCeiling(WEB_PAGE_VIEWS_PER_MINUTE);
+  // Anonymous by design: no request carries an identifier and only daily counters are stored.
+  const webCountAllowed = minuteCeiling(WEB_COUNTS_PER_MINUTE);
   const appCountAllowed = minuteCeiling(APP_COUNTS_PER_MINUTE);
-  app.post("/v1/web/analytics/page-views", async (request, reply) => {
+  const countAnonymously = async <T>(request: FastifyRequest, reply: FastifyReply, schema: z.ZodType<T, z.ZodTypeDef, unknown>, record: (value: T) => Promise<void>) => {
     reply.header("cache-control", "private, no-store");
     const { publicWebOrigin } = dependencies.environment;
     if (publicWebOrigin === undefined) return reply.code(404).send({ error: { code: "web_unavailable" } });
     if (request.headers.origin !== publicWebOrigin) return reply.code(403).send({ error: { code: "origin_not_allowed" } });
-    const parsed = webPageViewSchema.safeParse(request.body);
+    const parsed = schema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
-    if (!pageViewAllowed()) return reply.code(429).send({ error: { code: "page_view_rate_limited" } });
-    await requireStores(dependencies).webAnalytics.record(parsed.data);
+    if (!webCountAllowed()) return reply.code(429).send({ error: { code: "page_view_rate_limited" } });
+    await record(parsed.data);
     return reply.code(202).send({ accepted: true });
-  });
+  };
+  app.post("/v1/web/analytics/page-views", async (request, reply) => countAnonymously(request, reply, webPageViewSchema, (view) => requireStores(dependencies).webAnalytics.record(view)));
+  app.post("/v1/web/analytics/demo-answers", async (request, reply) => countAnonymously(request, reply, webDemoAnswerSchema, () => requireStores(dependencies).webAnalytics.recordDemoAnswer()));
   app.post("/v1/app/analytics/counts", { preHandler: routeGuard("app_check_only", dependencies) }, async (request, reply) => {
     reply.header("cache-control", "private, no-store");
     const parsed = appCountSchema.safeParse(request.body);

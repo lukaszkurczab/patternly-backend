@@ -9422,6 +9422,120 @@
         "x-patternly-consumer-scope": "web"
       }
     },
+    "/v1/web/analytics/demo-answers": {
+      "x-patternly-security-profile": "public",
+      "x-patternly-consumer-scope": "web",
+      "post": {
+        "security": [],
+        "description": "Count one checked answer to the practice question on the public website in the daily totals. No identifier, chosen answer or result is accepted or stored. Unavailable until PUBLIC_WEB_ORIGIN is configured",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Checked answer counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "accepted"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request; invalid_request before every guard and handler when a JSON content-type carries an empty or malformed body or a body that does not match Content-Length",
+            "x-patternly-error-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request does not come from the public website",
+            "x-patternly-error-codes": [
+              "origin_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Website access is not configured",
+            "x-patternly-error-codes": [
+              "web_unavailable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large before every guard and handler when the raw body exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type before every guard and handler when a body carries a content-type other than application/json or text/plain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many counted requests in this minute",
+            "x-patternly-error-codes": [
+              "page_view_rate_limited"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "post_v1_web_analytics_demo_answers",
+        "x-patternly-security-profile": "public",
+        "x-patternly-consumer-scope": "web"
+      }
+    },
     "/v1/operator/web-analytics": {
       "x-patternly-security-profile": "operator",
       "x-patternly-consumer-scope": "backend-only",
@@ -9463,7 +9577,8 @@
                       "additionalProperties": false,
                       "required": [
                         "visits",
-                        "views"
+                        "views",
+                        "demoAnswers"
                       ],
                       "properties": {
                         "visits": {
@@ -9471,6 +9586,10 @@
                           "minimum": 0
                         },
                         "views": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "demoAnswers": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -9481,7 +9600,8 @@
                       "additionalProperties": false,
                       "required": [
                         "visits",
-                        "views"
+                        "views",
+                        "demoAnswers"
                       ],
                       "properties": {
                         "visits": {
@@ -9489,6 +9609,10 @@
                           "minimum": 0
                         },
                         "views": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "demoAnswers": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -9502,7 +9626,8 @@
                         "required": [
                           "date",
                           "visits",
-                          "views"
+                          "views",
+                          "demoAnswers"
                         ],
                         "properties": {
                           "date": {
@@ -9514,6 +9639,10 @@
                             "minimum": 0
                           },
                           "views": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "demoAnswers": {
                             "type": "integer",
                             "minimum": 0
                           }
