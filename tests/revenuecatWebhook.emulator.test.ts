@@ -268,3 +268,20 @@ test("actual mobile API client parses backend confirmation, claim, pending/candi
   assert.equal((await client.commandPurchaseAttempt(id, { action: "candidate", transactionId: "mobile" })).attempt.outcome, "bound");
   assert.equal((await client.getPurchaseAttempt(id)).attempt.outcome, "bound");
 });
+
+test("events with null fields or without our app are ignored and change no access", async () => {
+  const { owner } = await seed();
+  for (const overrides of [
+    { type: "TEST", entitlement_ids: null, transaction_id: null, original_transaction_id: null },
+    { app_id: null, store: "PROMOTIONAL" },
+    { app_id: null },
+    { app_id: null, type: "TRANSFER", transferred_from: [owner], transferred_to: [randomUUID()] },
+  ]) {
+    const ignored = event(owner, "T", now, overrides);
+    assert.deepEqual(await processEvent(ignored), { outcome: "ignored", duplicate: false });
+    assert.deepEqual(await processEvent(ignored), { outcome: "ignored", duplicate: true });
+  }
+  assert.equal((await userRef(owner).collection("entitlements").get()).size, 0);
+  assert.equal((await db.collection("revenueCatTransactions").get()).size, 0);
+  assert.equal((await userRef(owner).get()).get("billingIdentityConflict"), undefined);
+});
