@@ -9,6 +9,7 @@ import {
   type RevenueCatReaderConfig,
 } from "../src/infrastructure/revenuecat/client.js";
 import {
+  PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID,
   SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID,
   SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID,
   SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID,
@@ -270,6 +271,48 @@ test("promotional access remains constrained to the configured test customer and
   assert.equal(result.state, "active");
   assert.equal(result.reason, "promotional");
   assert.deepEqual(result.sources, []);
+});
+
+test("production review grant opens Premium for one account while payers keep and non-payers lack access", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: observedAt });
+  const rcProjectId = SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID;
+  const binding = { platform: "ios", store: "APP_STORE", appId: SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID, rcProductId: "prod8d07384c8c", storeProductId: "com.lkurczab.patternly.premium.monthly", basePlanId: null } as const;
+  const reviewer = "review-account";
+  const promo = (owner: string) => ({
+    original_app_user_id: owner,
+    entitlements: { [entitlementId]: { product_identifier: "rc_promo_premium_custom", expires_date: new Date(expiry).toISOString(), grace_period_expires_date: null } },
+    subscriptions: { rc_promo_premium_custom: { store: "promotional", is_sandbox: false, expires_date: new Date(expiry).toISOString(), grace_period_expires_date: null, refunded_at: null, billing_issues_detected_at: null } },
+  });
+  const paid = v1Payload({ subscriptionKey: binding.storeProductId, subscription: { store: "app_store", is_sandbox: false, store_transaction_id: 100000000000001 } }).subscriber;
+  const subscribers: Record<string, unknown> = {
+    [reviewer]: promo(reviewer),
+    "granted-elsewhere": promo("granted-elsewhere"),
+    [userId]: paid,
+    "free-account": { original_app_user_id: "free-account", entitlements: {}, subscriptions: {} },
+  };
+  const reader = createRevenueCatEntitlementReader({
+    ...config, baseUrl: "https://api.revenuecat.com", environment: "PRODUCTION", allowTestFixtures: false,
+    premiumMap: parsePremiumMap({ version: "premium-map-v1", projectId: rcProjectId, entitlementId, environment: "PRODUCTION", bindings: [binding] }),
+    firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID, revenueCatProjectId: rcProjectId, revenueCatAppId: binding.appId,
+    sandboxPromotionalAccess: { firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID, revenueCatProjectId: rcProjectId, revenueCatAppId: binding.appId, customerId: reviewer, expiresAt: "2026-10-20T12:00:00.000Z" },
+  }, { fetch: async (input) => {
+    const { pathname } = new URL(String(input));
+    const account = pathname.split("/").at(-1)!;
+    if (pathname.startsWith("/v1/subscribers/")) return jsonResponse({ request_date_ms: observedAt, subscriber: subscribers[account] });
+    if (pathname.endsWith("/products")) return jsonResponse(productsPage({ products: [{ state: "active", id: binding.rcProductId, app_id: binding.appId, app: { id: binding.appId, project_id: rcProjectId, type: "app_store" }, project_id: rcProjectId, type: "subscription", store_identifier: binding.storeProductId }] }));
+    if (pathname.endsWith("/entitlements")) return jsonResponse({ object: "list", items: [{ id: entitlementResourceId, project_id: rcProjectId, lookup_key: entitlementId }], next_page: null });
+    return jsonResponse(subscriptionsPage(pathname.includes(`/customers/${userId}/`) ? [v2Subscription({ ...appleBinding, ...binding }, { environment: "production", entitlements: { object: "list", items: [{ id: entitlementResourceId, project_id: rcProjectId, state: "active" }], next_page: null } })] : []));
+  } });
+
+  const review = await reader.read(reviewer);
+  assert.equal(review.state, "active");
+  assert.equal(review.reason, "promotional");
+  assert.equal(review.environment, "PRODUCTION");
+  assert.equal((await reader.read("granted-elsewhere")).state, "unavailable");
+  const payer = await reader.read(userId);
+  assert.equal(payer.state, "active");
+  assert.equal(payer.reason, null);
+  assert.ok(!["active", "grace"].includes((await reader.read("free-account")).state));
 });
 
 test("paid reader never substitutes its v1 credential for a missing v2 credential", async () => {

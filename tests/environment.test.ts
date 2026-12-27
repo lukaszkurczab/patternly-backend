@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { loadEnvironment } from "../src/config/environment.js";
-import { SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID, SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID, SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID } from "../src/config/sandboxPromotionalAccess.js";
+import { PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID, SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID, SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID, SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID } from "../src/config/sandboxPromotionalAccess.js";
 
 const production = {
   NODE_ENV: "production",
@@ -74,6 +74,27 @@ test("sandbox promotional runtime pins Firebase and RevenueCat project, app, and
 
   const expired = loadEnvironment({ ...configured, REVENUECAT_SANDBOX_PROMOTIONAL_ACCESS_JSON: policyJson("2020-01-01T00:00:00Z") });
   assert.equal(expired.sandboxPromotionalAccess?.expiresAt, "2020-01-01T00:00:00.000Z");
+});
+
+test("production review grant requires the production RevenueCat environment and the V2 key that payers depend on", () => {
+  const configured = {
+    ...production,
+    FIREBASE_PROJECT_ID: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID,
+    REVENUECAT_PROJECT_ID: SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID,
+    REVENUECAT_APP_ID: SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID,
+    REVENUECAT_WEBHOOK_ENVIRONMENT: "PRODUCTION",
+    REVENUECAT_V2_READ_API_KEY: "v2-read-key",
+    REVENUECAT_SANDBOX_PROMOTIONAL_ACCESS_JSON: JSON.stringify({
+      firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID,
+      revenueCatProjectId: SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID,
+      revenueCatAppId: SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID,
+      customerId: "review-account",
+      expiresAt: "2027-03-31T00:00:00Z",
+    }),
+  };
+  assert.equal(loadEnvironment(configured).sandboxPromotionalAccess?.customerId, "review-account");
+  assert.throws(() => loadEnvironment({ ...configured, REVENUECAT_WEBHOOK_ENVIRONMENT: "SANDBOX" }), { message: "invalid_sandbox_promotional_access_runtime" });
+  assert.throws(() => loadEnvironment({ ...configured, REVENUECAT_V2_READ_API_KEY: undefined }), { message: "production_promotional_access_requires_v2_key" });
 });
 
 test("explicit local emulator configuration remains accepted outside production", () => {

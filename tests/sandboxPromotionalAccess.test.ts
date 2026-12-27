@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   isSandboxPromotionalAccessAllowed,
   parseSandboxPromotionalAccessPolicy,
+  PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID,
+  restrictsPackagesToPromotionalAccount,
   REVENUECAT_OFFICIAL_API_BASE_URL,
   SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID,
   SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID,
@@ -58,4 +60,20 @@ test("sandbox promotional access fails closed for identity, project, environment
     { nowMs: Date.parse(policy.expiresAt) },
   ]) assert.equal(isSandboxPromotionalAccessAllowed(policy, { ...runtime, ...override }), false);
   assert.equal(isSandboxPromotionalAccessAllowed(null, runtime), false);
+});
+
+test("production review grant is pinned to the production project and environment and never closes packages to payers", () => {
+  const production = parseSandboxPromotionalAccessPolicy(JSON.stringify({ ...policy, firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID }))!;
+  const productionRuntime = { ...runtime, firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID, revenueCatEnvironment: "PRODUCTION" as const };
+  assert.equal(isSandboxPromotionalAccessAllowed(production, productionRuntime), true);
+  for (const override of [
+    { accountId: "another-account" },
+    { firebaseProjectId: SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID },
+    { revenueCatEnvironment: "SANDBOX" as const },
+    { nowMs: Date.parse(production.expiresAt) },
+  ]) assert.equal(isSandboxPromotionalAccessAllowed(production, { ...productionRuntime, ...override }), false);
+  assert.equal(isSandboxPromotionalAccessAllowed(policy, productionRuntime), false);
+  assert.equal(restrictsPackagesToPromotionalAccount(production), false);
+  assert.equal(restrictsPackagesToPromotionalAccount(policy), true);
+  assert.equal(restrictsPackagesToPromotionalAccount(null), false);
 });

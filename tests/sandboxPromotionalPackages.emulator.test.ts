@@ -8,7 +8,7 @@ import { gzipSync } from "node:zlib";
 import { buildApplication } from "../src/api/app.js";
 import { createFirebaseTokenVerifier } from "../src/infrastructure/firebase/verifier.js";
 import { ContentPackageService, FirestoreContentPackagePointerStore, contentNodePackagePath } from "../src/modules/content/packages.js";
-import { REVENUECAT_OFFICIAL_API_BASE_URL, parseSandboxPromotionalAccessPolicy, SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID, SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID, SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID } from "../src/config/sandboxPromotionalAccess.js";
+import { PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID, REVENUECAT_OFFICIAL_API_BASE_URL, parseSandboxPromotionalAccessPolicy, SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID, SANDBOX_PROMOTIONAL_REVENUECAT_APP_ID, SANDBOX_PROMOTIONAL_REVENUECAT_PROJECT_ID } from "../src/config/sandboxPromotionalAccess.js";
 import type { Environment } from "../src/config/environment.js";
 import { TEST_APP_CHECK_TOKEN, clearFirestoreForProject, createEmulatorContext, createVerifiedAuthUser, createVerifiedRegisteredAuthUser, registerAuthUser, testEnvironment } from "./support.js";
 
@@ -60,6 +60,7 @@ test("sandbox promotional package access is owner-bound and rechecked at the exp
   });
   let expiredApp: ReturnType<typeof buildApplication> | undefined;
   let promotionalApp: ReturnType<typeof buildApplication> | undefined;
+  let productionApp: ReturnType<typeof buildApplication> | undefined;
   try {
     const owner = await registerAuthUser(context, ownerAuth, SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID);
     assert.equal(owner.localId, ownerAuth.localId);
@@ -159,9 +160,27 @@ test("sandbox promotional package access is owner-bound and rechecked at the exp
     assert.deepEqual(expiredResponse.json(), { error: { code: "entitlement_required" } });
     assert.equal(requestedUsers.length, providerReadsBeforeExpiredRequest, "an expired policy boots safely and denies before provider access");
     assert.equal(gcs.calls.filter((call) => call.operation === "sign").length, signsBeforeExpiredRequest, "an expired policy denies before signing");
+
+    // The production grant only adds one reviewer: another paying account keeps its packages, a free one stays closed.
+    const free = await createVerifiedRegisteredAuthUser(context, undefined, SANDBOX_PROMOTIONAL_FIREBASE_PROJECT_ID);
+    const productionEnvironment: Environment = Object.freeze({ ...environment, sandboxPromotionalAccess: { ...ownerPolicy, firebaseProjectId: PRODUCTION_PROMOTIONAL_FIREBASE_PROJECT_ID } });
+    productionApp = buildApplication({
+      environment: productionEnvironment,
+      firestore: null,
+      verifier: createFirebaseTokenVerifier(productionEnvironment),
+      appCheckVerifier: { verify: async (token) => { if (token !== TEST_APP_CHECK_TOKEN) throw new Error("app_check_invalid"); } },
+      stores: context.stores,
+      revenueCatEntitlementReader: { read: async (userId: string) => ({ ...premiumSnapshotScope, entitlement: "premium", productId: "monthly", state: userId === free.userId ? "expired" : "active", providerExpiresAt: userId === free.userId ? null : providerExpiresAt, providerGraceExpiresAt: null, providerObservedAt: new Date().toISOString() }) },
+      contentPackages: service,
+    });
+    for (const [account, status] of [[owner, 200], [other, 200], [free, 403]] as const) {
+      const { statusCode }: { statusCode: number } = await productionApp.inject({ method: "GET", url: "/v1/content/packages/sample-track/promo-node", headers: { authorization: `Bearer ${account.idToken}`, "x-firebase-appcheck": TEST_APP_CHECK_TOKEN } });
+      assert.equal(statusCode, status);
+    }
   } finally {
     await expiredApp?.close();
     await promotionalApp?.close();
+    await productionApp?.close();
     await context.close();
   }
 });
