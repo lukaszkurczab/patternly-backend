@@ -1,4 +1,4 @@
-import { parseSandboxPromotionalAccessPolicy, isSandboxPromotionalAccessAllowed, type SandboxPromotionalAccessPolicy } from "./sandboxPromotionalAccess.js";
+import { parseSandboxPromotionalAccessPolicy, isSandboxPromotionalAccessAllowed, restrictsPackagesToPromotionalAccount, type SandboxPromotionalAccessPolicy } from "./sandboxPromotionalAccess.js";
 import { z } from "zod";
 import { parseOperatorAllowlist, type OperatorAllowlistEntry } from "../modules/operator-access/contracts.js";
 import { defaultPremiumMap, parsePremiumMap, type PremiumMap } from "./premiumMap.js";
@@ -134,6 +134,8 @@ export function loadEnvironment(source: NodeJS.ProcessEnv): Environment {
     // An expired policy must start safely and deny requests, rather than crash the service.
     nowMs: Date.parse(sandboxPromotionalAccess.expiresAt) - 1,
   })) throw new Error("invalid_sandbox_promotional_access_runtime");
+  // Without the V2 key only the granted account could be read, while /ready would still pass.
+  if (sandboxPromotionalAccess && !restrictsPackagesToPromotionalAccount(sandboxPromotionalAccess) && !value.REVENUECAT_V2_READ_API_KEY?.trim()) throw new Error("production_promotional_access_requires_v2_key");
   if (value.NODE_ENV === "production" && !premiumMap) throw new Error("production_premium_map_required");
   const adminWebOrigin = parseAdminWebOrigin(value);
   const operatorAccess = parseOperatorAccess(value);
