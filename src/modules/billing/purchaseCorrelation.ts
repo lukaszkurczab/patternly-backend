@@ -10,7 +10,7 @@ export const isAccountId = (id: unknown): id is string => typeof id === "string"
 export const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 export type PurchaseStore = "APP_STORE" | "PLAY_STORE";
 export type PurchaseScope = Readonly<{ projectId: string; appId: string; environment: "SANDBOX" | "PRODUCTION"; productId: string; store?: "APP_STORE" }>;
-export type PurchaseConfirmation = Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore }>;
+export type PurchaseConfirmation = Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore; withdrawalLossAcknowledged?: true }>;
 type BillingMap = PremiumMap;
 export type PurchaseScopeInput = PurchaseScope | BillingMap | null;
 type ScopeInput = PurchaseScopeInput;
@@ -260,7 +260,7 @@ export class FirestorePurchaseCorrelation {
           || (receipt.get("productIdentifier") !== data.productIdentifier))) reason = "legacy_receipt_conflict";
         else if (typeof user.get("contactEmail") !== "string" || user.get("contactEmailVerified") !== true) reason = "receipt_contact_required";
         else {
-          if (!receipt.exists) tx.create(receiptRef, { userId: owner, receiptId, transactionKey: key, store: binding!.store, projectId: binding!.projectId, appId: binding!.appId, environment: binding!.environment, rcProductId: binding!.rcProductId, basePlanId: binding!.basePlanId, mapVersion: binding!.mapVersion, recipient: user.get("contactEmail"), transactionId: data.transactionId, confirmationId: attempt.id, productIdentifier: data.productIdentifier, storefrontPrice: confirmation.get("storefrontPrice"), locale: confirmation.get("locale"), termsVersion: confirmation.get("termsVersion"), immediateStartRequested: true, deliveryStatus: "ready", createdAt: Timestamp.fromMillis(now), updatedAt: Timestamp.fromMillis(now) });
+          if (!receipt.exists) tx.create(receiptRef, { userId: owner, receiptId, transactionKey: key, store: binding!.store, projectId: binding!.projectId, appId: binding!.appId, environment: binding!.environment, rcProductId: binding!.rcProductId, basePlanId: binding!.basePlanId, mapVersion: binding!.mapVersion, recipient: user.get("contactEmail"), transactionId: data.transactionId, confirmationId: attempt.id, productIdentifier: data.productIdentifier, storefrontPrice: confirmation.get("storefrontPrice"), locale: confirmation.get("locale"), termsVersion: confirmation.get("termsVersion"), immediateStartRequested: true, ...(confirmation.get("withdrawalLossAcknowledged") === true ? { withdrawalLossAcknowledged: true } : {}), deliveryStatus: "ready", createdAt: Timestamp.fromMillis(now), updatedAt: Timestamp.fromMillis(now) });
           tx.update(attempt.ref, { boundTransactionKey: key, consumedAt: Timestamp.fromMillis(now), outcome: "bound", resolutionReason: null });
           tx.update(ref, { boundConfirmationId: attempt.id, receiptId, status: "bound", resolutionReason: null, revision: Number(data.revision ?? 0) + 1, ...(manual ? { operatorResolution: manual } : {}) });
           tx.delete(userRef.collection("purchaseLocks").doc(digest(logicalProduct(this.configured()))));

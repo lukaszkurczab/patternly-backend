@@ -61,6 +61,18 @@ test("SMTP purchase receipt is plain text and contains the durable transaction e
   assert.equal(messages[0]!.messageId, "<patternly-receipt-receipt-1@example.com>");
 });
 
+test("purchase receipt states the withdrawal acknowledgement only when it was recorded", async () => {
+  for (const [locale, expected] of [["en", /acknowledged that you will lose the right of withdrawal once the service has been fully performed/u], ["pl", /potwierdzasz też, że po pełnym wykonaniu usługi stracisz prawo odstąpienia/u]] as const) {
+    const texts: string[] = [];
+    const sender = createSmtpPurchaseReceiptEmailSender(configuration, { sendMail: async (message) => { texts.push(String(message.text)); return { accepted: [String(message.to)], rejected: [] } as never; } });
+    const receipt = { userId: "user-1", receiptId: "receipt-1", deliveryClaimId: "claim-1", recipient: "person@example.com", transactionId: "tx-123", confirmationId: "confirmation-1", productIdentifier: "monthly", storefrontPrice: "29,99 zł", locale, termsVersion: "v1", immediateStartRequested: true } as const;
+    await sender.send(receipt);
+    await sender.send({ ...receipt, withdrawalLossAcknowledged: true });
+    assert.doesNotMatch(texts[0]!, expected);
+    assert.match(texts[1]!, expected);
+  }
+});
+
 test("SMTP runtime configuration is all-or-nothing and production requires it", () => {
   const base = {
     NODE_ENV: "production",

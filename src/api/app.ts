@@ -940,7 +940,7 @@ export function buildApplication(dependencies: ApplicationDependencies) {
   });
 
   app.post("/v1/purchase-confirmations", { preHandler: routeGuard("app_check_bearer", dependencies) }, async (request, reply) => {
-    const parsed = z.object({ confirmationId: z.string().uuid(), termsVersion: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/u), productIdentifier: z.string().trim().min(1).max(200), store: z.enum(["APP_STORE", "PLAY_STORE"]).optional(), storefrontPrice: z.string().trim().min(1).max(80), locale: z.enum(["en", "pl"]), immediateStartRequested: z.literal(true) }).strict().safeParse(request.body);
+    const parsed = z.object({ confirmationId: z.string().uuid(), termsVersion: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/u), productIdentifier: z.string().trim().min(1).max(200), store: z.enum(["APP_STORE", "PLAY_STORE"]).optional(), storefrontPrice: z.string().trim().min(1).max(80), locale: z.enum(["en", "pl"]), immediateStartRequested: z.literal(true), withdrawalLossAcknowledged: z.literal(true).optional() }).strict().safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_request" } });
     try {
       // Replaying the same consent must remain possible after the purchase becomes
@@ -953,8 +953,8 @@ export function buildApplication(dependencies: ApplicationDependencies) {
         if (!(error instanceof Error) || error.message !== "purchase_attempt_not_found") throw error;
       }
       if (!existingAttempt) await assertPurchaseAvailable(dependencies, request.userId!);
-      const { store, ...input } = parsed.data;
-      const confirmation = await requireStores(dependencies).users.recordPurchaseConfirmation(request.userId!, request.expectedAuthorizationGeneration!, { ...input, ...(store === undefined ? {} : { store }) });
+      const { store, withdrawalLossAcknowledged, ...input } = parsed.data;
+      const confirmation = await requireStores(dependencies).users.recordPurchaseConfirmation(request.userId!, request.expectedAuthorizationGeneration!, { ...input, ...(store === undefined ? {} : { store }), ...(withdrawalLossAcknowledged === undefined ? {} : { withdrawalLossAcknowledged }) });
       return reply.code(201).send({ confirmation });
     } catch (error) {
       if (error instanceof Error && error.message === "authorization_generation_conflict") return reply.code(409).send({ error: { code: error.message } });

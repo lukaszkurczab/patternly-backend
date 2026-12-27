@@ -231,8 +231,10 @@ async function reconciliationFixture(state: "unknown" | "sending" | "sent" = "un
   return { app, store, delivery, ref, attempt, body, snapshot, request, references };
 }
 
-test("real HTTP receipt reconciliation previews without writes and applies attested acceptance once", async () => {
+for (const acknowledged of [false, true]) test(`real HTTP receipt reconciliation previews without writes and applies attested acceptance once (withdrawal acknowledged: ${acknowledged})`, async () => {
+  if (acknowledged) await userRef().collection("purchaseConfirmations").doc("confirmation").update({ withdrawalLossAcknowledged: true });
   const fixture = await reconciliationFixture();
+  assert.equal(fixture.delivery.withdrawalLossAcknowledged, acknowledged ? true : undefined);
   try {
     await userRef().update({ contactEmail: "changed-contact@example.test", contactEmailVerified: false });
     const before = await fixture.snapshot();
