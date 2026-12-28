@@ -143,9 +143,12 @@ export function createSmtpPurchaseReceiptEmailSender(
       const polish = input.locale === "pl";
       const storeName = input.store === "PLAY_STORE" ? "Google Play" : "App Store";
       const subject = polish ? "Patternly — potwierdzenie zakupu" : "Patternly — purchase confirmation";
+      const acknowledgement = input.withdrawalLossAcknowledged !== true ? "" : polish
+        ? " Przy zakupie potwierdzasz też, że po pełnym wykonaniu usługi stracisz prawo odstąpienia od umowy. Samo rozpoczęcie świadczenia nie odbiera Ci tego prawa."
+        : " With your purchase you also acknowledged that you will lose the right of withdrawal once the service has been fully performed. The start of the service alone does not remove that right.";
       const text = polish
-        ? `Potwierdzenie zakupu usługi Patternly Premium\n\nCena wyświetlona w ${storeName}: ${input.storefrontPrice}\nOkres rozliczeniowy: miesiąc\nOdnowienie: automatyczne do chwili anulowania w ustawieniach ${storeName}\nIdentyfikator produktu: ${input.productIdentifier}\nIdentyfikator transakcji: ${input.transactionId}\nWersja zaakceptowanego Regulaminu: ${input.termsVersion}\n\nNa Twoje wyraźne żądanie dostęp do usługi cyfrowej rozpoczął się natychmiast po zakupie.`
-        : `Patternly Premium purchase confirmation\n\nPrice shown in the ${storeName}: ${input.storefrontPrice}\nBilling period: monthly\nRenewal: automatic until cancelled in ${storeName} settings\nProduct identifier: ${input.productIdentifier}\nTransaction identifier: ${input.transactionId}\nAccepted Terms version: ${input.termsVersion}\n\nAt your express request, access to the digital service started immediately after purchase.`;
+        ? `Potwierdzenie zakupu usługi Patternly Premium\n\nCena wyświetlona w ${storeName}: ${input.storefrontPrice}\nOkres rozliczeniowy: miesiąc\nOdnowienie: automatyczne do chwili anulowania w ustawieniach ${storeName}\nIdentyfikator produktu: ${input.productIdentifier}\nIdentyfikator transakcji: ${input.transactionId}\nWersja zaakceptowanego Regulaminu: ${input.termsVersion}\n\nNa Twoje wyraźne żądanie dostęp do usługi cyfrowej rozpoczął się natychmiast po zakupie.${acknowledgement}`
+        : `Patternly Premium purchase confirmation\n\nPrice shown in the ${storeName}: ${input.storefrontPrice}\nBilling period: monthly\nRenewal: automatic until cancelled in ${storeName} settings\nProduct identifier: ${input.productIdentifier}\nTransaction identifier: ${input.transactionId}\nAccepted Terms version: ${input.termsVersion}\n\nAt your express request, access to the digital service started immediately after purchase.${acknowledgement}`;
       const messageIdDomain = configuration.fromEmail.split("@")[1] ?? "patternly.invalid";
       let result;
       try {

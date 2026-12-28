@@ -112,7 +112,8 @@ test("candidate status and actual shared dispatcher run after ACKed webhook with
   await userRef(registered.userId).update({ acceptedTermsVersion: "v1" });
   const headers = { authorization: `Bearer ${registered.idToken}`, "x-firebase-appcheck": TEST_APP_CHECK_TOKEN };
   const id = randomUUID();
-  assert.equal((await context.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload: { confirmationId: id, termsVersion: "v1", productIdentifier: "monthly", storefrontPrice: "29", locale: "pl", immediateStartRequested: true } })).statusCode, 201);
+  // The second request is the app's replay after a lost response.
+  for (let i = 0; i < 2; i++) assert.equal((await context.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload: { confirmationId: id, termsVersion: "v1", productIdentifier: "monthly", storefrontPrice: "29", locale: "pl", immediateStartRequested: true, withdrawalLossAcknowledged: true } })).statusCode, 201);
   const command = (payload: Record<string, unknown>) => context.app.inject({ method: "POST", url: `/v1/purchase-attempts/${id}`, headers, payload });
   assert.equal((await command({ action: "claim" })).json().attempt.dispatchAllowed, true);
   const e = event(registered.userId, "endpoint", Date.now());
@@ -122,6 +123,8 @@ test("candidate status and actual shared dispatcher run after ACKed webhook with
   const candidate = await command({ action: "candidate", transactionId: "endpoint" });
   assert.equal(candidate.statusCode, 200); assert.equal(candidate.json().attempt.outcome, "bound");
   assert.equal(context.purchaseReceipts.length, before + 1);
+  assert.equal(context.purchaseReceipts.at(-1)!.withdrawalLossAcknowledged, true);
+  assert.equal((await userRef(registered.userId).collection("purchaseConfirmations").doc(id).get()).get("withdrawalLossAcknowledged"), true);
   await command({ action: "candidate", transactionId: "endpoint" });
   assert.equal(context.purchaseReceipts.length, before + 1);
   const other = await seed();

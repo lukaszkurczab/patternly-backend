@@ -39,7 +39,7 @@ export interface UserStore {
   registerUser(identity: AuthenticatedIdentity, input: AccountRegistrationInput): Promise<AccountRegistrationResult>;
   readProfile(userId: string): Promise<UserProfile | null>;
   recordLegalAcceptance(userId: string, expectedAuthorizationGeneration: number, termsVersion: string): Promise<Readonly<{ termsVersion: string; acceptedAt: string }>>;
-  recordPurchaseConfirmation(userId: string, expectedAuthorizationGeneration: number, input: Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore }>): Promise<Readonly<{ confirmationId: string; acceptedAt: string; attemptExpiresAt: string }>>;
+  recordPurchaseConfirmation(userId: string, expectedAuthorizationGeneration: number, input: Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore; withdrawalLossAcknowledged?: true }>): Promise<Readonly<{ confirmationId: string; acceptedAt: string; attemptExpiresAt: string }>>;
 }
 
 function isExpiredTombstone(value: unknown, provider: string, expectedIdentityId: string): boolean {
@@ -240,7 +240,7 @@ export class FirestoreUserStore implements UserStore {
     return Object.freeze({ termsVersion: String(stored.termsVersion), acceptedAt: asIsoString(stored.acceptedAt, "legal_acceptance_at") });
   }
 
-  public async recordPurchaseConfirmation(userId: string, expectedAuthorizationGeneration: number, input: Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore }>): Promise<Readonly<{ confirmationId: string; acceptedAt: string; attemptExpiresAt: string }>> {
+  public async recordPurchaseConfirmation(userId: string, expectedAuthorizationGeneration: number, input: Readonly<{ confirmationId: string; termsVersion: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; store?: PurchaseStore; withdrawalLossAcknowledged?: true }>): Promise<Readonly<{ confirmationId: string; acceptedAt: string; attemptExpiresAt: string }>> {
     return new FirestorePurchaseCorrelation(this.db, this.purchaseScope).record(userId, expectedAuthorizationGeneration, input);
   }
 

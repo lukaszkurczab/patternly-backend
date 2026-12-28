@@ -795,6 +795,7 @@ test("purchase confirmation requires current Terms acceptance and preserves the 
   const auth = await createRegisteredAuthUser(purchaseContext);
   const headers = { authorization: `Bearer ${auth.idToken}`, "x-firebase-appcheck": TEST_APP_CHECK_TOKEN };
   const payload = { confirmationId: "00000000-0000-4000-8000-000000000059", termsVersion: "2026-09-05", productIdentifier: "monthly", storefrontPrice: "29,99 zł", locale: "pl", immediateStartRequested: true };
+  assert.equal((await purchaseContext.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload: { ...payload, withdrawalLossAcknowledged: false } })).statusCode, 400);
   const missingTerms = await purchaseContext.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload });
   assert.equal(missingTerms.statusCode, 409);
   assert.deepEqual(missingTerms.json(), { error: { code: "legal_acceptance_required" } });
@@ -803,12 +804,15 @@ test("purchase confirmation requires current Terms acceptance and preserves the 
   assert.equal(created.statusCode, 201);
   assert.equal(typeof created.json().confirmation.attemptExpiresAt, "string");
   assert.equal((await purchaseContext.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload })).statusCode, 201);
+  // A confirmation made without the acknowledgement can never gain it later.
+  assert.equal((await purchaseContext.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload: { ...payload, withdrawalLossAcknowledged: true } })).statusCode, 409);
   const competing = await purchaseContext.app.inject({ method: "POST", url: "/v1/purchase-confirmations", headers, payload: { ...payload, confirmationId: "00000000-0000-4000-8000-000000000060" } });
   assert.equal(competing.statusCode, 409);
   assert.equal(competing.json().error.code, "purchase_attempt_active");
   const me = await purchaseContext.app.inject({ method: "GET", url: "/v1/me", headers });
   const records = await firestore().collection("users").doc(me.json().user.id).collection("purchaseConfirmations").get();
   assert.equal(records.size, 1);
+  assert.equal(records.docs[0]?.data().withdrawalLossAcknowledged, undefined);
   assert.deepEqual({ autoRenews: records.docs[0]?.data().autoRenews, immediateStartRequested: records.docs[0]?.data().immediateStartRequested, trialOffered: records.docs[0]?.data().trialOffered }, { autoRenews: true, immediateStartRequested: true, trialOffered: false });
 });
 

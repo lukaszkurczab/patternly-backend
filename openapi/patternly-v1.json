@@ -2050,6 +2050,10 @@
                     "type": "boolean",
                     "const": true
                   },
+                  "withdrawalLossAcknowledged": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "store": {
                     "type": "string",
                     "enum": [

@@ -32,7 +32,7 @@ export const receiptReconciliationRequestSchema = z.object({
 export type ReceiptReconciliationRequest = z.infer<typeof receiptReconciliationRequestSchema>;
 export type ReceiptReconciliationResult = Readonly<{ kind: "preview" | "reconciled" | "replayed" | "already_sent"; snapshotFingerprint?: string }>;
 
-export type PurchaseReceiptDelivery = Readonly<{ userId: string; receiptId: string; deliveryClaimId: string; recipient: string; transactionId: string; confirmationId: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; termsVersion: string; immediateStartRequested: true; store?: PurchaseStore }>;
+export type PurchaseReceiptDelivery = Readonly<{ userId: string; receiptId: string; deliveryClaimId: string; recipient: string; transactionId: string; confirmationId: string; productIdentifier: string; storefrontPrice: string; locale: "en" | "pl"; termsVersion: string; immediateStartRequested: true; withdrawalLossAcknowledged?: true; store?: PurchaseStore }>;
 export type RevenueCatWebhookResult = Readonly<{ outcome: "processed" | "ignored"; duplicate: boolean; refreshPending?: boolean; receipt?: PurchaseReceiptDelivery; receiptDeliveryState?: "pending" | "unknown" | "contact_required" }>;
 export type RevenueCatRefreshReader = RevenueCatEntitlementReader;
 export interface RevenueCatWebhookStore {
@@ -286,11 +286,11 @@ export class FirestoreRevenueCatWebhookStore implements RevenueCatWebhookStore {
       const payloadIdentity = { userId: owner, receiptId: input.receiptId, deliveryClaimId: input.deliveryClaimId,
         recipient: receipt!.get("recipient"), transactionId: receipt!.get("transactionId"), confirmationId: confirmation!.id,
         productIdentifier: scope.productIdentifier, storefrontPrice: receipt!.get("storefrontPrice"), locale: receipt!.get("locale"),
-        termsVersion: receipt!.get("termsVersion"), immediateStartRequested: true, store: scope.store };
+        termsVersion: receipt!.get("termsVersion"), immediateStartRequested: true, ...(receipt!.get("withdrawalLossAcknowledged") === true ? { withdrawalLossAcknowledged: true } : {}), store: scope.store };
       if (!payload || Object.keys(payload).length !== Object.keys(payloadIdentity).length || Object.entries(payloadIdentity).some(([field, value]) => payload[field] !== value)
         || typeof payload.recipient !== "string" || !payload.recipient.trim() || typeof payload.storefrontPrice !== "string" || !payload.storefrontPrice.trim()
         || typeof payload.termsVersion !== "string" || !payload.termsVersion.trim() || !["en", "pl"].includes(String(payload.locale))
-        || ["productIdentifier", "storefrontPrice", "locale", "termsVersion", "immediateStartRequested"].some(field => confirmation!.get(field) !== payload[field])) throw new Error("receipt_reconciliation_identity_conflict");
+        || ["productIdentifier", "storefrontPrice", "locale", "termsVersion", "immediateStartRequested", "withdrawalLossAcknowledged"].some(field => confirmation!.get(field) !== payload[field])) throw new Error("receipt_reconciliation_identity_conflict");
       // Proof is trusted operator attestation, not automatic verification of a hash/provider event.
       const acceptedMs = Date.parse(input.attestation.smtpAcceptedAt), createdAt = attempt!.get("createdAt");
       if (!(createdAt instanceof Timestamp) || acceptedMs < createdAt.toMillis() || acceptedMs > Date.now()) throw new Error("receipt_reconciliation_attestation_invalid");
@@ -322,7 +322,7 @@ export class FirestoreRevenueCatWebhookStore implements RevenueCatWebhookStore {
   }
 
   private receiptDelivery(receiptId: string, data: Record<string, unknown>): PurchaseReceiptDelivery {
-    return Object.freeze({ userId: String(data.userId), receiptId, deliveryClaimId: String(data.deliveryClaimId), recipient: String(data.recipient), transactionId: String(data.transactionId), confirmationId: String(data.confirmationId), productIdentifier: String(data.productIdentifier), storefrontPrice: String(data.storefrontPrice), locale: data.locale === "pl" ? "pl" : "en", termsVersion: String(data.termsVersion), immediateStartRequested: true, store: data.store === "PLAY_STORE" ? "PLAY_STORE" : "APP_STORE" });
+    return Object.freeze({ userId: String(data.userId), receiptId, deliveryClaimId: String(data.deliveryClaimId), recipient: String(data.recipient), transactionId: String(data.transactionId), confirmationId: String(data.confirmationId), productIdentifier: String(data.productIdentifier), storefrontPrice: String(data.storefrontPrice), locale: data.locale === "pl" ? "pl" : "en", termsVersion: String(data.termsVersion), immediateStartRequested: true, ...(data.withdrawalLossAcknowledged === true ? { withdrawalLossAcknowledged: true as const } : {}), store: data.store === "PLAY_STORE" ? "PLAY_STORE" : "APP_STORE" });
   }
 }
 
