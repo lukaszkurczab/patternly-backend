@@ -1,5 +1,18 @@
 # Patternly Backend
 
-Dokumentacja tego repozytorium znajduje się w [prywatnym sejfie Patternly](https://github.com/lukaszkurczab/obsidian-vaults/blob/main/Patternly/patternly-backend/README.md). Lokalnie: [README sejfu](../../../Vaults/Patternly/patternly-backend/README.md), [mapa dokumentacji](<../../../Vaults/Patternly/Mapa dokumentacji.md>), [plan](https://github.com/lukaszkurczab/obsidian-vaults/blob/main/Patternly/Og%C3%B3lne/docs/PATTERNLY-WORKING-PLAN.md) i [stan](https://github.com/lukaszkurczab/obsidian-vaults/blob/main/Patternly/Og%C3%B3lne/WORKING_STATE.md).
+The API behind [Patternly](https://github.com/lukaszkurczab/gcp-ace-trainer), a mobile app for practising technical interviews and cloud certifications.
 
-Kod, konfiguracja i wymagane dane techniczne pozostają w tym repozytorium. Polecenia uruchomienia, testów i operacji utrzymuj w sejfie. Dostęp do prywatnego repo sejfów jest wymagany do pełnego kontekstu.
+It owns identity, account data, progress sync, Premium access and the versions of downloadable content. It does not choose questions or run a session: the learning engine lives in the app, so practice works offline.
+
+Built with Fastify, TypeScript, Zod, Firestore and Firebase Authentication. Runs in Docker.
+
+## Development
+
+Requires Node.js 22 or newer, and Java for the Firebase emulators.
+
+    npm ci
+    npm run typecheck
+    npm run lint
+    npm run test:emulator
+
+Detailed documentation is kept in a private vault.
